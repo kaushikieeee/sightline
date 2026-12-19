@@ -7,6 +7,7 @@
  * @author Kaushik S <https://kaushikieee.dev>
  */
 
+import type { DetectedVru, VruKind } from '../adas/vruDetector';
 import type { SimulatorConfig, SyntheticSceneMode } from '../types/pipeline';
 
 export interface SimulatorPreset {
@@ -116,17 +117,17 @@ export const SIMULATOR_PRESETS: ReadonlyArray<SimulatorPreset> = [
   },
   {
     id: 'valley-mist',
-    name: 'Valley Mist',
-    shortCode: 'Valley Mist',
-    description: 'Swirling low-lying twilight ground mist banks over rolling countryside hills.',
+    name: 'Rural Two-Wheeler',
+    shortCode: 'Rural Rider',
+    description: 'Two-lane rural road in thick morning mist with a two-wheeler rider ahead.',
     config: {
-      speedKmh: 66,
+      speedKmh: 64,
       fogDensity: 0.72,
-      fogPatchiness: 0.95,
-      airlightLevel: 0.56,
-      daylight: 0.38,
-      curvature: 0.54,
-      hills: 0.78,
+      fogPatchiness: 0.85,
+      airlightLevel: 0.72,
+      daylight: 0.55,
+      curvature: 0.44,
+      hills: 0.45,
       lanes: 2,
       wetAsphalt: 0.48,
       precipType: 0,
@@ -134,15 +135,15 @@ export const SIMULATOR_PRESETS: ReadonlyArray<SimulatorPreset> = [
       wipers: 0,
       leadTraffic: 1,
       oncomingTraffic: 1,
-      streetlamps: 0.22,
+      streetlamps: 0.2,
       headlightBeam: 0.58,
       roadFurniture: 1,
-      hazardType: 2,
-      sensorNoise: 0.24,
-      cameraFov: 0.98,
-      cameraHeight: 1.4,
+      hazardType: 4,
+      sensorNoise: 0.18,
+      cameraFov: 1.0,
+      cameraHeight: 1.38,
       lanePosition: 0.0,
-      windshieldDrops: 0.1,
+      windshieldDrops: 0.0,
       bridges: 0,
     },
   },
@@ -1070,5 +1071,115 @@ export class SyntheticFogSimulator {
     gl.uniform1f(u.uBridges, c.bridges);
 
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+
+  /**
+   * Computes exact 3D-projected screen-space bounding boxes for every real vehicle,
+   * two-wheeler, pedestrian, or obstacle currently in front of the ego car.
+   * Mirrors the GLSL projection math 1:1 so simulator object tracking has zero false positives.
+   */
+  public getProjectedTargets(mirrorX = false): DetectedVru[] {
+    const c = this.config;
+    const aspect = this.canvas.width / Math.max(1, this.canvas.height);
+    const speedMs = (c.paused ? 0 : c.speedKmh) / 3.6;
+
+    const roadCenterX = (wz: number) =>
+      c.curvature * (Math.sin(wz * 0.016) * 13.0 + Math.cos(wz * 0.0062) * 19.0);
+    const roadElevY = (wz: number) =>
+      c.hills * (Math.sin(wz * 0.013) * 1.85 + Math.cos(wz * 0.0075) * 1.15);
+
+    const speedNorm = this.simDist > 0 ? 1 : 0;
+    const bob = (Math.sin(this.simTime * 10.5) * 0.0014 + Math.sin(this.simTime * 3.4) * 0.0018) * speedNorm;
+    const camH = c.cameraHeight + bob;
+    const laneW = 3.55;
+    const halfRoad = c.lanes * 0.5 * laneW;
+    const egoBase = c.lanes > 2.5 ? laneW * 0.5 : laneW * 0.48;
+    const egoLaneOffset = egoBase + c.lanePosition * (halfRoad - 1.2);
+
+    const camBaseX = roadCenterX(this.simDist) + egoLaneOffset;
+    const camSlopeX = roadCenterX(this.simDist + 1.0) - roadCenterX(this.simDist);
+    const camBaseY = roadElevY(this.simDist);
+    const camSlopeY = roadElevY(this.simDist + 1.0) - roadElevY(this.simDist);
+    const horizonY = Math.min(0.24, Math.max(-0.18, 0.045 + camSlopeY * 0.38 + bob * 0.75));
+
+    const projectToViewport = (latX: number, heightY: number, dz: number): [number, number] => {
+      const wz = this.simDist + dz;
+      const rx = roadCenterX(wz) - camBaseX - camSlopeX * dz;
+      const ry = roadElevY(wz) - camBaseY - camSlopeY * dz;
+      const sx = (rx + latX) / (dz * c.cameraFov);
+      const sy = horizonY + (ry + heightY - camH) / (dz * c.cameraFov);
+      // Convert centered aspect-scaled coords -> top-left [0..1] viewport UV
+      let u = sx / aspect + 0.5;
+      if (mirrorX) u = 1 - u;
+      const vTop = 0.5 - sy;
+      return [u, vTop];
+    };
+
+    const targets: DetectedVru[] = [];
+    let id = 1;
+
+    const pushBox = (
+      kind: VruKind,
+      latX: number,
+      widthM: number,
+      heightM: number,
+      dz: number
+    ) => {
+      if (dz < 6 || dz > 92) return;
+      const [uLeft, vBot] = projectToViewport(latX - widthM * 0.5, 0, dz);
+      const [uRight, vTop] = projectToViewport(latX + widthM * 0.5, heightM, dz);
+      const x = Math.min(uLeft, uRight);
+      const w = Math.abs(uRight - uLeft);
+      const y = Math.min(vTop, vBot);
+      const h = Math.abs(vBot - vTop);
+      if (x + w < 0.02 || x > 0.98 || y + h < 0.05 || y > 0.98 || w < 0.012 || h < 0.018) return;
+
+      const dist = Math.round(dz);
+      const ttcSec = speedMs > 1.5 ? Number((dz / speedMs).toFixed(1)) : null;
+      const isVru = kind === 'Pedestrian' || kind === 'Two-Wheeler';
+      const urgent = dist <= (isVru ? 28 : 20) || (ttcSec !== null && ttcSec <= (isVru ? 2.8 : 2.0));
+
+      targets.push({
+        id: id++,
+        kind,
+        confidence: 1,
+        x: Math.max(0, x),
+        y: Math.max(0, y),
+        w: Math.min(1, w),
+        h: Math.min(1, h),
+        distanceMeters: dist,
+        ttcSec,
+        urgent,
+      });
+    };
+
+    // Lead vehicles
+    for (let i = 0; i < Math.round(c.leadTraffic); i++) {
+      const slot = 3.0 - i;
+      const dz = 17.0 + slot * 20.0 + Math.sin(this.simTime * (0.32 + i * 0.12) + i * 2.3) * 5.0;
+      const isTruck = i === 0 || i === 2;
+      const laneSlot = i % 2 === 0 ? egoBase : c.lanes > 2.5 ? laneW * 1.5 : egoBase;
+      pushBox('Vehicle', laneSlot, isTruck ? 2.55 : 1.96, isTruck ? 3.65 : 1.48, dz);
+    }
+
+    // Active hazard drill
+    if (c.hazardType > 0) {
+      const hzCycle = ((this.simTime * 0.062 + 0.35) % 1 + 1) % 1;
+      const hzDz = 76.0 + (12.5 - 76.0) * hzCycle;
+      if (c.hazardType === 1) {
+        pushBox('Road Hazard', egoBase + 0.92, 2.05, 1.42, hzDz);
+      } else if (c.hazardType === 2) {
+        const crossX = halfRoad * 0.92 + (-halfRoad * 0.35 - halfRoad * 0.92) * hzCycle;
+        pushBox('Pedestrian', crossX, 0.72, 1.78, hzDz);
+      } else if (c.hazardType === 3) {
+        pushBox('Road Hazard', egoBase + 0.85, 1.1, 0.92, hzDz);
+      } else if (c.hazardType === 4) {
+        const riderX = egoBase + 0.65 + Math.sin(this.simTime * 1.4) * 0.14;
+        pushBox('Two-Wheeler', riderX, 0.82, 1.78, hzDz);
+      }
+    }
+
+    targets.sort((a, b) => a.distanceMeters - b.distanceMeters);
+    return targets.slice(0, 5);
   }
 }

@@ -63,7 +63,7 @@ describe('Optical Parameter Registry', () => {
   });
 
   it('validates all built-in presets stay within parameter bounds', () => {
-    expect(BUILTIN_PRESETS.length).toBe(9);
+    expect(BUILTIN_PRESETS.length).toBe(5);
     for (const preset of BUILTIN_PRESETS) {
       expect(findPresetById(preset.id)?.name).toBe(preset.name);
       for (const desc of PARAM_DESCRIPTORS) {
@@ -74,8 +74,8 @@ describe('Optical Parameter Registry', () => {
     }
   });
 
-  it('validates all 24 3D simulator controls, 6 scenarios, and visibility meter', () => {
-    expect(SIM_PARAM_DESCRIPTORS.length).toBe(24);
+  it('validates all 8 streamlined 3D simulator controls and visibility meter', () => {
+    expect(SIM_PARAM_DESCRIPTORS.length).toBe(8);
     expect(SIMULATOR_PRESETS.length).toBe(6);
 
     for (const preset of SIMULATOR_PRESETS) {

@@ -12,7 +12,7 @@ import {
   evaluateSafeSpeed,
   getFrictionMu,
 } from '../src/adas/speedPhysics';
-import { detectRoadHazards } from '../src/adas/vruDetector';
+import { filterRoadDetections } from '../src/adas/vruDetector';
 
 describe('ADAS Safe-Speed Physics, VRU Shield & Crash SOS', () => {
   it('computes stricter safe speeds for wet roads and two-wheelers', () => {
@@ -39,27 +39,18 @@ describe('ADAS Safe-Speed Physics, VRU Shield & Crash SOS', () => {
     expect(estimateCameraVisibilityMeters(0.85, 0.7, 0.72)).toBeLessThan(80);
   });
 
-  it('detects a dark pedestrian/rider silhouette inside a foggy road corridor', () => {
-    const w = 64;
-    const h = 36;
-    const buf = new Uint8Array(w * h * 4);
+  it('filters COCO-SSD road predictions strictly above confidence floor with accurate classes & TTC', () => {
+    const preds = [
+      { class: 'person', score: 0.86, bbox: [180, 110, 32, 72] as [number, number, number, number] },
+      { class: 'motorcycle', score: 0.78, bbox: [240, 120, 40, 62] as [number, number, number, number] },
+      { class: 'potted plant', score: 0.91, bbox: [10, 10, 50, 50] as [number, number, number, number] },
+      { class: 'car', score: 0.31, bbox: [100, 100, 60, 40] as [number, number, number, number] },
+    ];
 
-    // Uniform foggy road background (luminance = 190)
-    for (let i = 0; i < w * h; i++) {
-      buf[i * 4 + 1] = 190;
-    }
-
-    // Draw a tall dark silhouette (3px wide x 7px tall) in lower-center corridor (WebGL rows 9..15)
-    for (let y = 9; y <= 15; y++) {
-      for (let x = 31; x <= 33; x++) {
-        buf[(y * w + x) * 4 + 1] = 30;
-      }
-    }
-
-    const targets = detectRoadHazards(buf, w, h, 0.45, 60);
-    expect(targets.length).toBeGreaterThanOrEqual(1);
-    expect(targets[0].kind).toBe('Person / Rider');
-    expect(targets[0].distanceMeters).toBeGreaterThan(5);
+    const targets = filterRoadDetections(preds, 416, 234, 60, 0.52);
+    expect(targets.length).toBe(2);
+    expect(targets.map((t) => t.kind).sort()).toEqual(['Pedestrian', 'Two-Wheeler']);
+    expect(targets[0].distanceMeters).toBeGreaterThan(3);
     expect(targets[0].ttcSec).not.toBeNull();
   });
 

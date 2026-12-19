@@ -1,7 +1,7 @@
 /**
- * @fileoverview Main Sightline Sidecar controller wiring the WebGL optical pipeline,
- * 6 quick everyday sliders + 42 fine-tuning controls, 22-control 3D Road Simulator,
- * camera hardware controls, capture tools, and offline PWA support.
+ * @fileoverview Streamlined Sightline Sidecar controller wiring WebGL fog clearing,
+ * 3-domain ADAS Co-Pilot (Safe Speed, Dual 3D/COCO-SSD VRU Shield, Golden-Hour Crash SOS),
+ * GPU 3D Fog Road simulator, camera hardware, and offline PWA support.
  * @author Kaushik S <https://kaushikieee.dev>
  */
 
@@ -20,19 +20,15 @@ import {
   estimateCameraVisibilityMeters,
   evaluateSafeSpeed,
 } from './adas/speedPhysics';
-import { type DetectedVru, detectRoadHazards } from './adas/vruDetector';
+import { type DetectedVru, NeuralVruDetector } from './adas/vruDetector';
 import {
-  PARAM_DESCRIPTORS,
-  PARAM_GROUPS,
   PARAM_MAP,
   QUICK_PARAM_KEYS,
   formatParamValue,
-  getParamsByGroup,
 } from './config/parameters';
 import { BUILTIN_PRESETS, findPresetById } from './config/presets';
 import {
   SIM_PARAM_DESCRIPTORS,
-  SIM_SECTIONS,
   type SimParamDescriptor,
   type SimParamKey,
   computeVisibilityMeters,
@@ -43,9 +39,6 @@ import { ViewportRecorder, exportCanvasSnapshot } from './services/capture';
 import {
   createDefaultState,
   decodeParamsFromHash,
-  encodeParamsToHash,
-  exportConfigJson,
-  importConfigJson,
   loadPersistedState,
   savePersistedState,
 } from './services/storage';
@@ -58,29 +51,28 @@ import type {
   ResolutionTier,
   SightlineState,
   SimulatorConfig,
+  SyntheticSceneMode,
   ViewMode,
 } from './types/pipeline';
-import { renderMonochromeHistogram, renderTacticalHud } from './ui/hud';
+import { renderTacticalHud } from './ui/hud';
 
-const VIEW_MODE_CYCLE: ReadonlyArray<ViewMode> = [
-  'enhanced',
-  'split-v',
-  'split-h',
-  'quad',
-  'transmission',
-  'edges',
-  'raw',
-];
-
+const VIEW_MODE_CYCLE: ReadonlyArray<ViewMode> = ['enhanced', 'split-v', 'transmission', 'raw'];
 const VIEW_MODE_NAMES: Record<ViewMode, string> = {
   enhanced: 'Enhanced',
-  'split-v': 'Left / Right Split',
-  'split-h': 'Top / Bottom Split',
+  'split-v': 'Before / After',
+  'split-h': 'Top / Bottom',
   quad: '4-View',
-  transmission: 'Fog Map',
+  transmission: 'Fog Depth',
   edges: 'Edges Only',
   raw: 'Original',
 };
+
+const CORE_SIM_SCENARIOS: ReadonlyArray<SyntheticSceneMode> = [
+  'interstate-fog',
+  'alpine-whiteout',
+  'midnight-glare',
+  'valley-mist',
+];
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T =>
   document.getElementById(id) as T;
@@ -105,15 +97,12 @@ if (urlPayload) {
 // --- Core DOM ---
 const glCanvas = $<HTMLCanvasElement>('cv');
 const hudCanvas = $<HTMLCanvasElement>('hudCv');
-const histCanvas = $<HTMLCanvasElement>('histCv');
 const videoEl = $<HTMLVideoElement>('vid');
 const sidecar = $('sidecar');
 const bOpenSidecar = $('bOpenSidecar');
-const telemetryCard = $('telemetryCard');
 const startScreen = $('startScreen');
 const launchErr = $('launchErr');
 const statusBadge = $('statusBadge');
-const quadLabels = $('quadLabels');
 const videoTransport = $('videoTransport');
 const helpModal = $('helpModal');
 
@@ -128,6 +117,8 @@ try {
 const cameraService = new CameraService();
 const recorder = new ViewportRecorder();
 const emergencyService = new EmergencyAndAudioService();
+const neuralDetector = new NeuralVruDetector();
+
 let simulator: SyntheticFogSimulator | null = null;
 try {
   simulator = new SyntheticFogSimulator(1280, 720, 'interstate-fog');
@@ -146,45 +137,18 @@ let activeVruTargets: DetectedVru[] = [];
 let activeSpeedAssessment: SafeSpeedAssessment | null = null;
 let lastVisibilityMeters = 62;
 let lastSpeedKmh = 0;
+let lastMlTick = 0;
 let sosCountdownTimer: number | null = null;
 let sosCurrentPacket: CrashReportPacket | null = null;
 
-interface ParamBinding {
-  input: HTMLInputElement | HTMLSelectElement;
-  readout?: HTMLElement;
-}
-
-// Multiple bindings per ParamKey so Quick Sliders and All-42 Controls stay seamlessly synced!
-const paramBindings = new Map<ParamKey, ParamBinding[]>();
+const paramBindings = new Map<
+  ParamKey,
+  { input: HTMLInputElement; readout?: HTMLElement }
+>();
 const simBindings = new Map<
   SimParamKey,
   { input: HTMLInputElement | HTMLSelectElement; readout?: HTMLElement; desc: SimParamDescriptor }
 >();
-
-function registerParamBinding(key: ParamKey, binding: ParamBinding): void {
-  const arr = paramBindings.get(key) ?? [];
-  arr.push(binding);
-  paramBindings.set(key, arr);
-}
-
-function syncSingleParam(key: ParamKey): void {
-  const desc = PARAM_MAP[key];
-  const val = state.params[key];
-  const list = paramBindings.get(key);
-  if (!list) return;
-  for (const b of list) {
-    if (desc.control === 'toggle') {
-      (b.input as HTMLInputElement).checked = val >= 0.5;
-    } else if (desc.control === 'select') {
-      (b.input as HTMLSelectElement).value = String(Math.round(val));
-    } else {
-      const rng = b.input as HTMLInputElement;
-      rng.value = String(val);
-      updateSliderFill(rng);
-      if (b.readout) b.readout.textContent = formatParamValue(desc, val);
-    }
-  }
-}
 
 function showLaunchError(msg: string): void {
   launchErr.textContent = msg;
@@ -232,13 +196,11 @@ function renderPresetButtons(): void {
   const strip = $('presetStrip');
   strip.innerHTML = '';
 
-  const allPresets: ReadonlyArray<OpticalPreset> = [...BUILTIN_PRESETS, ...state.customPresets];
-  allPresets.forEach((preset, idx) => {
+  BUILTIN_PRESETS.forEach((preset, idx) => {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = preset.id === state.presetId ? 'on' : '';
-    const keyHint = idx < 9 ? `[${idx + 1}] ` : '';
-    btn.title = `${keyHint}${preset.name} — ${preset.description}`;
+    btn.title = `[${idx + 1}] ${preset.name} — ${preset.description}`;
     btn.textContent = preset.name;
     btn.addEventListener('click', () => applyPreset(preset));
     strip.appendChild(btn);
@@ -250,74 +212,14 @@ function applyPreset(preset: OpticalPreset): void {
   state.params = { ...preset.params };
   syncAllControls();
   persist();
-  flashStatus(preset.name, 1100);
+  flashStatus(preset.name, 1000);
 }
 
-// --- Build 6 Quick Everyday Sliders + All 42 Fine-Tuning Controls ---
-function createParamControl(desc: ParamDescriptor): HTMLElement {
-  if (desc.control === 'toggle') {
-    const label = document.createElement('label');
-    label.className = 'ctrl-toggle';
-    label.title = desc.description;
-    label.dataset.search = `${desc.label} ${desc.description} ${desc.key}`.toLowerCase();
-
-    const span = document.createElement('span');
-    span.textContent = desc.label;
-
-    const chk = document.createElement('input');
-    chk.type = 'checkbox';
-    chk.className = 'switch';
-    chk.checked = state.params[desc.key] >= 0.5;
-    chk.addEventListener('change', () => {
-      state.params[desc.key] = chk.checked ? 1 : 0;
-      state.presetId = 'custom';
-      syncSingleParam(desc.key);
-      syncChromeState();
-      persist();
-    });
-
-    label.appendChild(span);
-    label.appendChild(chk);
-    registerParamBinding(desc.key, { input: chk });
-    return label;
-  }
-
-  if (desc.control === 'select' && desc.options) {
-    const wrap = document.createElement('label');
-    wrap.className = 'ctrl-row';
-    wrap.title = desc.description;
-    wrap.dataset.search = `${desc.label} ${desc.description} ${desc.key}`.toLowerCase();
-
-    const span = document.createElement('span');
-    span.className = 'ctrl-label';
-    span.textContent = desc.label;
-
-    const sel = document.createElement('select');
-    for (const opt of desc.options) {
-      const o = document.createElement('option');
-      o.value = String(opt.value);
-      o.textContent = opt.label;
-      sel.appendChild(o);
-    }
-    sel.value = String(Math.round(state.params[desc.key]));
-    sel.addEventListener('change', () => {
-      state.params[desc.key] = Number(sel.value);
-      state.presetId = 'custom';
-      syncSingleParam(desc.key);
-      syncChromeState();
-      persist();
-    });
-
-    wrap.appendChild(span);
-    wrap.appendChild(sel);
-    registerParamBinding(desc.key, { input: sel });
-    return wrap;
-  }
-
+// --- Build 6 Essential Enhancement Sliders + B&W Toggle ---
+function createSliderRow(desc: ParamDescriptor): HTMLElement {
   const wrap = document.createElement('label');
   wrap.className = 'ctrl-slider';
   wrap.title = `${desc.description} (Double-click to reset)`;
-  wrap.dataset.search = `${desc.label} ${desc.description} ${desc.key}`.toLowerCase();
 
   const nameEl = document.createElement('span');
   nameEl.className = 'ctrl-label';
@@ -336,17 +238,21 @@ function createParamControl(desc: ParamDescriptor): HTMLElement {
   updateSliderFill(rng);
 
   rng.addEventListener('input', () => {
-    state.params[desc.key] = parseFloat(rng.value);
+    const v = parseFloat(rng.value);
+    updateSliderFill(rng);
+    state.params[desc.key] = v;
+    valEl.textContent = formatParamValue(desc, v);
     state.presetId = 'custom';
-    syncSingleParam(desc.key);
     syncChromeState();
     persist();
   });
 
   rng.addEventListener('dblclick', () => {
     state.params[desc.key] = desc.defaultValue;
+    rng.value = String(desc.defaultValue);
+    updateSliderFill(rng);
+    valEl.textContent = formatParamValue(desc, desc.defaultValue);
     state.presetId = 'custom';
-    syncSingleParam(desc.key);
     syncChromeState();
     persist();
   });
@@ -354,57 +260,40 @@ function createParamControl(desc: ParamDescriptor): HTMLElement {
   wrap.appendChild(nameEl);
   wrap.appendChild(valEl);
   wrap.appendChild(rng);
-  registerParamBinding(desc.key, { input: rng, readout: valEl });
+  paramBindings.set(desc.key, { input: rng, readout: valEl });
   return wrap;
 }
 
-function buildQuickAndAdvancedControls(): void {
-  const quickBox = $('quickSlidersContainer');
-  quickBox.innerHTML = '';
+function buildQuickControls(): void {
+  const box = $('quickSlidersContainer');
+  box.innerHTML = '';
   for (const key of QUICK_PARAM_KEYS) {
-    quickBox.appendChild(createParamControl(PARAM_MAP[key]));
+    box.appendChild(createSliderRow(PARAM_MAP[key]));
   }
 
-  const advBox = $('paramGroupsContainer');
-  advBox.innerHTML = '';
-  PARAM_GROUPS.forEach((group, groupIdx) => {
-    const section = document.createElement('div');
-    section.className = `p-group${groupIdx === 0 ? ' open' : ''}`;
-
-    const head = document.createElement('button');
-    head.type = 'button';
-    head.className = 'p-group-head';
-    head.innerHTML = `<span>${group.title}</span><span class="p-group-chevron">${groupIdx === 0 ? '−' : '+'}</span>`;
-    head.addEventListener('click', () => {
-      const open = section.classList.toggle('open');
-      const chev = head.querySelector('.p-group-chevron');
-      if (chev) chev.textContent = open ? '−' : '+';
-    });
-
-    const body = document.createElement('div');
-    body.className = 'p-group-body';
-
-    const sub = document.createElement('p');
-    sub.className = 'p-group-sub';
-    sub.textContent = group.subtitle;
-    body.appendChild(sub);
-
-    for (const desc of getParamsByGroup(group.key)) {
-      body.appendChild(createParamControl(desc));
-    }
-
-    section.appendChild(head);
-    section.appendChild(body);
-    advBox.appendChild(section);
+  // Clean Black & White switch at the bottom of the 6 core sliders
+  const bwRow = document.createElement('label');
+  bwRow.className = 'ctrl-toggle';
+  const span = document.createElement('span');
+  span.textContent = 'Black & White Mode';
+  const chk = document.createElement('input');
+  chk.type = 'checkbox';
+  chk.className = 'switch';
+  chk.checked = state.params.mono >= 0.5;
+  chk.addEventListener('change', () => {
+    state.params.mono = chk.checked ? 1 : 0;
+    state.presetId = 'custom';
+    syncChromeState();
+    persist();
   });
+  bwRow.appendChild(span);
+  bwRow.appendChild(chk);
+  box.appendChild(bwRow);
+  paramBindings.set('mono', { input: chk });
 }
 
-// --- Build 3D Road Simulator Controls (6 scenes + 22 plain-English controls) ---
+// --- Build 4 Scenarios + 8 Clean Simulator Controls ---
 function formatSimValue(desc: SimParamDescriptor, val: number): string {
-  if (desc.control === 'toggle') return val >= 0.5 ? 'On' : 'Off';
-  if (desc.control === 'select' && desc.options) {
-    return desc.options.find((o) => o.value === Math.round(val))?.label ?? String(val);
-  }
   const str = val.toFixed(desc.precision ?? 2);
   return desc.unit ? `${str}${desc.unit}` : str;
 }
@@ -412,7 +301,8 @@ function formatSimValue(desc: SimParamDescriptor, val: number): string {
 function buildSimulatorControls(): void {
   const grid = $('simScenarioGrid');
   grid.innerHTML = '';
-  for (const preset of SIMULATOR_PRESETS) {
+  const visiblePresets = SIMULATOR_PRESETS.filter((p) => CORE_SIM_SCENARIOS.includes(p.id));
+  for (const preset of visiblePresets) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.dataset.scenario = preset.id;
@@ -432,113 +322,86 @@ function buildSimulatorControls(): void {
 
   const container = $('simControlsContainer');
   container.innerHTML = '';
+  for (const desc of SIM_PARAM_DESCRIPTORS) {
+    const cfg = simulator?.getConfig();
+    const initialVal = cfg ? Number(cfg[desc.key]) : desc.min;
 
-  SIM_SECTIONS.forEach((sec, idx) => {
-    const group = document.createElement('div');
-    group.className = `p-group${idx < 2 ? ' open' : ''}`;
+    if (desc.control === 'select' && desc.options) {
+      const wrap = document.createElement('label');
+      wrap.className = 'ctrl-row';
+      const span = document.createElement('span');
+      span.className = 'ctrl-label';
+      span.textContent = desc.label;
+      const sel = document.createElement('select');
+      for (const opt of desc.options) {
+        const o = document.createElement('option');
+        o.value = String(opt.value);
+        o.textContent = opt.label;
+        sel.appendChild(o);
+      }
+      sel.value = String(Math.round(initialVal));
+      sel.addEventListener('change', () => {
+        const val = Number(sel.value);
+        if (desc.key === 'precipType') {
+          // One-click realistic weather bundle (rain/snow + wipers + wet road + droplets)
+          simulator?.updateConfig({
+            precipType: val as 0 | 1 | 2,
+            precipIntensity: val === 0 ? 0 : 0.72,
+            wipers: val === 0 ? 0 : 1,
+            wetAsphalt: val === 1 ? 0.88 : val === 2 ? 0.42 : 0.48,
+            windshieldDrops: val === 1 ? 0.48 : val === 2 ? 0.22 : 0,
+          });
+        } else {
+          simulator?.updateConfig({ [desc.key]: val } as Partial<SimulatorConfig>);
+        }
+      });
+      wrap.appendChild(span);
+      wrap.appendChild(sel);
+      container.appendChild(wrap);
+      simBindings.set(desc.key, { input: sel, desc });
+    } else {
+      const wrap = document.createElement('label');
+      wrap.className = 'ctrl-slider';
+      const nameEl = document.createElement('span');
+      nameEl.className = 'ctrl-label';
+      nameEl.textContent = desc.label;
+      const valEl = document.createElement('span');
+      valEl.className = 'ctrl-val tnum';
+      valEl.textContent = formatSimValue(desc, initialVal);
 
-    const head = document.createElement('button');
-    head.type = 'button';
-    head.className = 'p-group-head';
-    head.innerHTML = `<span>${sec.title}</span><span class="p-group-chevron">${idx < 2 ? '−' : '+'}</span>`;
-    head.addEventListener('click', () => {
-      const open = group.classList.toggle('open');
-      const chev = head.querySelector('.p-group-chevron');
-      if (chev) chev.textContent = open ? '−' : '+';
-    });
+      const rng = document.createElement('input');
+      rng.type = 'range';
+      rng.min = String(desc.min);
+      rng.max = String(desc.max);
+      rng.step = String(desc.step);
+      rng.value = String(initialVal);
+      updateSliderFill(rng);
 
-    const body = document.createElement('div');
-    body.className = 'p-group-body';
+      rng.addEventListener('input', () => {
+        const v = parseFloat(rng.value);
+        updateSliderFill(rng);
+        valEl.textContent = formatSimValue(desc, v);
+        if (desc.key === 'daylight') {
+          // Keep fog brightness naturally coherent with Day / Night slider
+          simulator?.updateConfig({
+            daylight: v,
+            airlightLevel: 0.18 + v * 0.72,
+          });
+        } else {
+          simulator?.updateConfig({ [desc.key]: v } as Partial<SimulatorConfig>);
+        }
+        if (desc.key === 'fogDensity') {
+          $('simVisibilityVal').textContent = `${computeVisibilityMeters(v)} m`;
+        }
+      });
 
-    for (const desc of SIM_PARAM_DESCRIPTORS.filter((d) => d.section === sec.key)) {
-      body.appendChild(createSimControl(desc));
+      wrap.appendChild(nameEl);
+      wrap.appendChild(valEl);
+      wrap.appendChild(rng);
+      container.appendChild(wrap);
+      simBindings.set(desc.key, { input: rng, readout: valEl, desc });
     }
-
-    group.appendChild(head);
-    group.appendChild(body);
-    container.appendChild(group);
-  });
-}
-
-function createSimControl(desc: SimParamDescriptor): HTMLElement {
-  const cfg = simulator?.getConfig();
-  const initialVal = cfg ? Number(cfg[desc.key]) : desc.min;
-
-  if (desc.control === 'toggle') {
-    const label = document.createElement('label');
-    label.className = 'ctrl-toggle';
-    const span = document.createElement('span');
-    span.textContent = desc.label;
-    const chk = document.createElement('input');
-    chk.type = 'checkbox';
-    chk.className = 'switch';
-    chk.checked = initialVal >= 0.5;
-    chk.addEventListener('change', () => {
-      simulator?.updateConfig({ [desc.key]: chk.checked ? 1 : 0 } as Partial<SimulatorConfig>);
-    });
-    label.appendChild(span);
-    label.appendChild(chk);
-    simBindings.set(desc.key, { input: chk, desc });
-    return label;
   }
-
-  if (desc.control === 'select' && desc.options) {
-    const wrap = document.createElement('label');
-    wrap.className = 'ctrl-row';
-    const span = document.createElement('span');
-    span.className = 'ctrl-label';
-    span.textContent = desc.label;
-    const sel = document.createElement('select');
-    for (const opt of desc.options) {
-      const o = document.createElement('option');
-      o.value = String(opt.value);
-      o.textContent = opt.label;
-      sel.appendChild(o);
-    }
-    sel.value = String(Math.round(initialVal));
-    sel.addEventListener('change', () => {
-      simulator?.updateConfig({ [desc.key]: Number(sel.value) } as Partial<SimulatorConfig>);
-    });
-    wrap.appendChild(span);
-    wrap.appendChild(sel);
-    simBindings.set(desc.key, { input: sel, desc });
-    return wrap;
-  }
-
-  const wrap = document.createElement('label');
-  wrap.className = 'ctrl-slider';
-
-  const nameEl = document.createElement('span');
-  nameEl.className = 'ctrl-label';
-  nameEl.textContent = desc.label;
-
-  const valEl = document.createElement('span');
-  valEl.className = 'ctrl-val tnum';
-  valEl.textContent = formatSimValue(desc, initialVal);
-
-  const rng = document.createElement('input');
-  rng.type = 'range';
-  rng.min = String(desc.min);
-  rng.max = String(desc.max);
-  rng.step = String(desc.step);
-  rng.value = String(initialVal);
-  updateSliderFill(rng);
-
-  rng.addEventListener('input', () => {
-    const v = parseFloat(rng.value);
-    updateSliderFill(rng);
-    valEl.textContent = formatSimValue(desc, v);
-    simulator?.updateConfig({ [desc.key]: v } as Partial<SimulatorConfig>);
-    if (desc.key === 'fogDensity') {
-      $('simVisibilityVal').textContent = `${computeVisibilityMeters(v)} m`;
-    }
-  });
-
-  wrap.appendChild(nameEl);
-  wrap.appendChild(valEl);
-  wrap.appendChild(rng);
-  simBindings.set(desc.key, { input: rng, readout: valEl, desc });
-  return wrap;
 }
 
 function syncSimulatorControls(): void {
@@ -555,9 +418,7 @@ function syncSimulatorControls(): void {
 
   simBindings.forEach(({ input, readout, desc }, key) => {
     const v = Number(cfg[key]);
-    if (desc.control === 'toggle') {
-      (input as HTMLInputElement).checked = v >= 0.5;
-    } else if (desc.control === 'select') {
+    if (desc.control === 'select') {
       (input as HTMLSelectElement).value = String(Math.round(v));
     } else {
       const rng = input as HTMLInputElement;
@@ -568,11 +429,11 @@ function syncSimulatorControls(): void {
   });
 }
 
-// --- Sync Chrome & All Controls ---
+// --- Sync UI State ---
 function syncChromeState(): void {
   renderPresetButtons();
 
-  const activePreset = findPresetById(state.presetId, state.customPresets);
+  const activePreset = findPresetById(state.presetId);
   $('inspActivePreset').textContent = activePreset ? activePreset.name : 'Custom';
   $('activeViewHint').textContent = VIEW_MODE_NAMES[state.viewMode];
 
@@ -596,46 +457,32 @@ function syncChromeState(): void {
   $('sourceLabel').textContent = sourceNames[activeSourceKind];
 
   const inApp = activeSourceKind !== 'none' && startScreen.classList.contains('hidden');
-  quadLabels.classList.toggle('hidden', state.viewMode !== 'quad' || !inApp);
-  telemetryCard.classList.toggle('hidden', !state.hud.showTelemetry);
   bOpenSidecar.classList.toggle('hidden', !sidecarCollapsed || !inApp);
   document.documentElement.style.setProperty('--oled-dimmer', String(state.hud.oledDimmer));
 }
 
 function syncAllControls(): void {
-  for (const desc of PARAM_DESCRIPTORS) {
-    syncSingleParam(desc.key);
+  for (const key of QUICK_PARAM_KEYS) {
+    const binding = paramBindings.get(key);
+    if (!binding) continue;
+    const desc = PARAM_MAP[key];
+    const val = state.params[key];
+    binding.input.value = String(val);
+    updateSliderFill(binding.input);
+    if (binding.readout) binding.readout.textContent = formatParamValue(desc, val);
   }
+  const monoBind = paramBindings.get('mono');
+  if (monoBind) monoBind.input.checked = state.params.mono >= 0.5;
 
-  $<HTMLSelectElement>('selViewMode').value = state.viewMode;
   $<HTMLSelectElement>('selResTier').value = String(state.resolutionTier);
-  $<HTMLInputElement>('chkAutoGov').checked = state.autoFpsGovernor;
-
   $<HTMLInputElement>('chkMirrorHud').checked = state.mount.windshieldHudMirror;
-  $<HTMLInputElement>('chkFlipV').checked = state.mount.flipVertical;
-  $<HTMLSelectElement>('selRotation').value = String(state.mount.rotation);
-
-  $<HTMLInputElement>('chkShowTele').checked = state.hud.showTelemetry;
-  $<HTMLInputElement>('chkShowReticle').checked = state.hud.showReticle;
   $<HTMLInputElement>('chkShowCorridor').checked = state.hud.showCorridor;
-  $<HTMLInputElement>('chkShowGrid').checked = state.hud.showGrid;
-
-  const rHy = $<HTMLInputElement>('rngHorizonY');
-  rHy.value = String(state.hud.horizonY);
-  updateSliderFill(rHy);
-  $('valHorizonY').textContent = state.hud.horizonY.toFixed(2);
-
-  const rLs = $<HTMLInputElement>('rngLaneSpread');
-  rLs.value = String(state.hud.laneSpread);
-  updateSliderFill(rLs);
-  $('valLaneSpread').textContent = state.hud.laneSpread.toFixed(2);
 
   const rDim = $<HTMLInputElement>('rngOledDim');
   rDim.value = String(state.hud.oledDimmer);
   updateSliderFill(rDim);
   $('valOledDim').textContent = `${Math.round(state.hud.oledDimmer * 100)}%`;
 
-  // Sync ADAS Safety Tab controls
   $<HTMLInputElement>('chkAdasEnabled').checked = state.adas.enabled;
   $<HTMLSelectElement>('selVehicleClass').value = state.adas.vehicleClass;
   $<HTMLSelectElement>('selRoadSurface').value = state.adas.roadSurface;
@@ -647,64 +494,15 @@ function syncAllControls(): void {
   $<HTMLInputElement>('inpIcePhone').value = state.adas.iceContactPhone;
   $<HTMLInputElement>('inpIceNotes').value = state.adas.iceMedicalNotes;
 
-  renderCustomPresetList();
   syncSimulatorControls();
   syncChromeState();
-}
-
-function renderCustomPresetList(): void {
-  const list = $('customPresetList');
-  list.innerHTML = '';
-  if (state.customPresets.length === 0) {
-    const empty = document.createElement('div');
-    empty.className = 'preset-empty';
-    empty.textContent = 'No saved setups yet.';
-    list.appendChild(empty);
-    return;
-  }
-
-  for (const preset of state.customPresets) {
-    const row = document.createElement('div');
-    row.className = 'preset-item';
-
-    const nameSpan = document.createElement('span');
-    nameSpan.className = 'preset-item-name';
-    nameSpan.textContent = preset.name;
-
-    const actions = document.createElement('div');
-    actions.style.display = 'flex';
-    actions.style.gap = '6px';
-
-    const bLoad = document.createElement('button');
-    bLoad.type = 'button';
-    bLoad.className = 'btn-soft';
-    bLoad.textContent = 'Use';
-    bLoad.addEventListener('click', () => applyPreset(preset));
-
-    const bDel = document.createElement('button');
-    bDel.type = 'button';
-    bDel.className = 'btn-ghost';
-    bDel.textContent = 'Delete';
-    bDel.addEventListener('click', () => {
-      state.customPresets = state.customPresets.filter((p) => p.id !== preset.id);
-      if (state.presetId === preset.id) state.presetId = 'custom';
-      renderCustomPresetList();
-      syncChromeState();
-      persist();
-    });
-
-    actions.appendChild(bLoad);
-    actions.appendChild(bDel);
-    row.appendChild(nameSpan);
-    row.appendChild(actions);
-    list.appendChild(row);
-  }
 }
 
 // --- Source Switching ---
 function enterInstrumentStage(kind: InputSourceKind, source: FrameSource): void {
   activeSourceKind = kind;
   activeFrameSource = source;
+  activeVruTargets = [];
   engine?.resetHistory();
 
   startScreen.classList.add('hidden');
@@ -720,6 +518,11 @@ function enterInstrumentStage(kind: InputSourceKind, source: FrameSource): void 
     });
   }
 
+  // Preload real COCO-SSD neural model when using real camera/photo/video
+  if (kind !== 'synthetic' && state.adas.enabled && state.adas.vruDetection) {
+    void neuralDetector.ensureLoaded();
+  }
+
   if (!loopStarted) {
     loopStarted = true;
     requestAnimationFrame(renderLoop);
@@ -733,18 +536,6 @@ async function activateLiveCamera(deviceId?: string): Promise<void> {
     const caps = await cameraService.startCamera(videoEl, deviceId);
     $('bTorch').classList.toggle('hidden', !caps.torchSupported);
     $('bTorch').classList.remove('on');
-
-    const hwZoomWrap = $('hwZoomWrap');
-    hwZoomWrap.classList.toggle('hidden', !caps.zoomSupported);
-    if (caps.zoomSupported) {
-      const rng = $<HTMLInputElement>('rngHwZoom');
-      rng.min = String(caps.zoomMin);
-      rng.max = String(caps.zoomMax);
-      rng.step = String(caps.zoomStep);
-      rng.value = String(caps.zoomCurrent);
-      updateSliderFill(rng);
-      $('valHwZoom').textContent = `${caps.zoomCurrent.toFixed(1)}×`;
-    }
 
     const devices = await cameraService.listVideoDevices();
     $('bLens').classList.toggle('hidden', devices.length < 2);
@@ -813,8 +604,8 @@ function loadVideoFile(file: File): void {
   flashStatus(`Video · ${file.name}`);
 }
 
-// --- Render Loop ---
-let lastTeleUpdate = 0;
+// --- Main Render Loop ---
+let lastUiTick = 0;
 
 function formatClock(sec: number): string {
   if (!Number.isFinite(sec) || sec < 0) return '00:00';
@@ -860,32 +651,41 @@ function renderLoop(now: number): void {
     holdRawPeek
   );
 
+  // Dual high-accuracy object tracking:
+  // - 3D Road Simulator: exact 60 FPS 3D-projected ground-truth bounding boxes (zero false positives)
+  // - Camera / Photo / Video: real TensorFlow.js COCO-SSD neural model on dehazed GPU output
+  if (state.adas.enabled && state.adas.vruDetection) {
+    if (activeSourceKind === 'synthetic' && simulator) {
+      activeVruTargets = simulator.getProjectedTargets(state.mount.windshieldHudMirror);
+    } else if (now - lastMlTick >= 240) {
+      lastMlTick = now;
+      void neuralDetector.detectFromCanvas(glCanvas, lastSpeedKmh).then((preds) => {
+        if (preds !== null && activeSourceKind !== 'synthetic') {
+          activeVruTargets = preds;
+        }
+      });
+    }
+  } else {
+    activeVruTargets = [];
+  }
+
   renderTacticalHud(
     hudCanvas,
     glCanvas,
     state.hud,
-    state.adas.enabled && state.adas.vruDetection ? activeVruTargets : [],
+    activeVruTargets,
     state.adas.enabled ? activeSpeedAssessment : null
   );
 
-  if (now - lastTeleUpdate >= 220) {
-    lastTeleUpdate = now;
+  if (now - lastUiTick >= 220) {
+    lastUiTick = now;
     const tele = engine.getTelemetry(state.params);
     $('fpsReadout').textContent = `${tele.fps} fps`;
 
-    if (state.hud.showTelemetry) {
-      $('teleRes').textContent = `${tele.width}×${tele.height}`;
-      $('teleAir').textContent = `${Math.round(tele.airlight * 100)}%`;
-      $('teleLum').textContent = `${Math.round(tele.meanLuminance * 100)}%`;
-      $('teleMs').textContent = `${tele.frameTimeMs.toFixed(1)} ms`;
-      renderMonochromeHistogram(histCanvas, tele);
-    }
-
-    // ADAS Safe-Speed + VRU Shield real-time evaluation
     const statsBuf = engine.getStatsBuffer();
     const gps = emergencyService.getGps();
     $('gpsStatusHint').textContent =
-      gps.lat !== null ? `GPS ±${Math.round(gps.accuracyMeters ?? 10)}m` : 'GPS standby';
+      gps.lat !== null ? `GPS ±${Math.round(gps.accuracyMeters ?? 10)}m` : 'GPS ready';
 
     lastVisibilityMeters =
       activeSourceKind === 'synthetic' && simulator
@@ -918,21 +718,8 @@ function renderLoop(now: number): void {
             : 'Safe';
       $('adasSpeedCard').classList.toggle('danger', activeSpeedAssessment.status === 'danger');
 
-      if (state.adas.vruDetection && statsBuf) {
-        activeVruTargets = detectRoadHazards(
-          statsBuf.rgba,
-          statsBuf.width,
-          statsBuf.height,
-          state.hud.horizonY,
-          lastSpeedKmh
-        );
-      } else {
-        activeVruTargets = [];
-      }
-
       updateVruListUi(activeVruTargets);
 
-      // Voice & audio chime alerts (especially vital in Two-Wheeler Audio-First Mode)
       if (state.adas.voiceAlerts || state.adas.riderMode) {
         const urgentVru = activeVruTargets.find((t) => t.urgent);
         if (urgentVru) {
@@ -951,7 +738,6 @@ function renderLoop(now: number): void {
       }
     } else {
       activeSpeedAssessment = null;
-      activeVruTargets = [];
       $('adasSpeedBadge').textContent = 'Off';
       $('adasSpeedCard').classList.remove('danger');
       updateVruListUi([]);
@@ -969,12 +755,20 @@ function renderLoop(now: number): void {
 function updateVruListUi(targets: ReadonlyArray<DetectedVru>): void {
   const list = $('vruStatusList');
   const hint = $('vruCountHint');
-  if (targets.length === 0) {
-    hint.textContent = 'Clear';
-    list.textContent = 'No hazards spotted ahead.';
+
+  if (activeSourceKind !== 'synthetic' && state.adas.vruDetection && neuralDetector.getStatus() === 'loading') {
+    hint.textContent = 'Loading AI…';
+    list.textContent = 'Loading on-device object detection model…';
     return;
   }
-  hint.textContent = `${targets.length} spotted`;
+
+  if (targets.length === 0) {
+    hint.textContent = 'Clear';
+    list.textContent = 'No hazards ahead.';
+    return;
+  }
+
+  hint.textContent = `${targets.length} ahead`;
   list.innerHTML = '';
   for (const t of targets) {
     const row = document.createElement('div');
@@ -985,7 +779,7 @@ function updateVruListUi(targets: ReadonlyArray<DetectedVru>): void {
   }
 }
 
-// --- Golden-Hour Crash SOS Workflow ---
+// --- Golden-Hour Crash SOS ---
 function cancelCrashCountdown(): void {
   if (sosCountdownTimer !== null) {
     window.clearInterval(sosCountdownTimer);
@@ -1055,7 +849,6 @@ function startCrashCountdown(peakG: number): void {
 // --- Actions ---
 function setViewMode(mode: ViewMode): void {
   state.viewMode = mode;
-  $<HTMLSelectElement>('selViewMode').value = mode;
   syncChromeState();
   persist();
 }
@@ -1064,7 +857,7 @@ function cycleViewMode(): void {
   const idx = VIEW_MODE_CYCLE.indexOf(state.viewMode);
   const next = VIEW_MODE_CYCLE[(idx + 1) % VIEW_MODE_CYCLE.length];
   setViewMode(next);
-  flashStatus(VIEW_MODE_NAMES[next], 1100);
+  flashStatus(VIEW_MODE_NAMES[next], 1000);
 }
 
 function takeSnapshot(): void {
@@ -1079,7 +872,7 @@ function takeSnapshot(): void {
     state.mount,
     holdRawPeek
   );
-  exportCanvasSnapshot(glCanvas, hudCanvas, state.hud.showReticle || state.hud.showCorridor);
+  exportCanvasSnapshot(glCanvas, hudCanvas, state.hud.showCorridor || state.adas.enabled);
   flashStatus('Saved photo');
 }
 
@@ -1137,7 +930,6 @@ function wireEvents(): void {
   $('bCollapseSidecar').addEventListener('click', () => setSidecarOpen(false));
   bOpenSidecar.addEventListener('click', () => setSidecarOpen(true));
 
-  // File Inputs
   const photoInput = $<HTMLInputElement>('photoInput');
   photoInput.addEventListener('change', () => {
     const f = photoInput.files?.[0];
@@ -1152,7 +944,6 @@ function wireEvents(): void {
     videoInput.value = '';
   });
 
-  // Sidecar Tabs
   document.querySelectorAll<HTMLButtonElement>('.sc-tabs [role="tab"]').forEach((tabBtn) => {
     tabBtn.addEventListener('click', () => {
       const t = tabBtn.dataset.tab as typeof activeTab;
@@ -1160,27 +951,12 @@ function wireEvents(): void {
     });
   });
 
-  // Screen View Chips
   document.querySelectorAll<HTMLButtonElement>('#viewSegmented button').forEach((btn) => {
     btn.addEventListener('click', () => {
-      const target = btn.dataset.view as ViewMode;
-      if (target === 'split-v' && state.viewMode === 'split-v') {
-        setViewMode('split-h');
-        flashStatus('Top / Bottom Split', 1000);
-      } else {
-        setViewMode(target);
-      }
+      setViewMode(btn.dataset.view as ViewMode);
     });
   });
 
-  // Expand / Collapse All 42 Fine-Tuning Controls
-  $('bToggleAdvanced').addEventListener('click', () => {
-    const wrap = $('advancedWrap');
-    const hidden = wrap.classList.toggle('hidden');
-    $('advChevron').textContent = hidden ? '+' : '−';
-  });
-
-  // Reset Button (Context-Aware for active tab)
   $('bResetAll').addEventListener('click', () => {
     if (activeTab === 'sim' && simulator) {
       simulator.applyScenario(simulator.getConfig().scenario);
@@ -1188,27 +964,10 @@ function wireEvents(): void {
       flashStatus('Scene reset');
       return;
     }
-    const preset = findPresetById(state.presetId, state.customPresets) ?? BUILTIN_PRESETS[0];
+    const preset = findPresetById(state.presetId) ?? BUILTIN_PRESETS[0];
     applyPreset(preset);
   });
 
-  // Parameter Search
-  const searchInput = $<HTMLInputElement>('paramSearch');
-  searchInput.addEventListener('input', () => {
-    const q = searchInput.value.trim().toLowerCase();
-    document.querySelectorAll<HTMLElement>('#paramGroupsContainer .p-group').forEach((grp) => {
-      let hits = 0;
-      grp.querySelectorAll<HTMLElement>('[data-search]').forEach((item) => {
-        const match = !q || (item.dataset.search ?? '').includes(q);
-        item.classList.toggle('hidden', !match);
-        if (match) hits++;
-      });
-      grp.classList.toggle('hidden', hits === 0);
-      if (q && hits > 0) grp.classList.add('open');
-    });
-  });
-
-  // 3D Road Simulator Banner Buttons
   $('bSimPause').addEventListener('click', () => {
     if (!simulator) return;
     simulator.updateConfig({ paused: !simulator.getConfig().paused });
@@ -1220,7 +979,6 @@ function wireEvents(): void {
     syncSimulatorControls();
   });
 
-  // Sidecar Footer Actions
   $('bSnap').addEventListener('click', takeSnapshot);
   $('bRec').addEventListener('click', toggleRecording);
   $('bMirrorHud').addEventListener('click', () => {
@@ -1236,7 +994,6 @@ function wireEvents(): void {
     if (e.target === helpModal) helpModal.classList.add('hidden');
   });
 
-  // Video Transport
   $('bVidPlay').addEventListener('click', () => {
     if (videoEl.paused) {
       videoEl.play();
@@ -1254,7 +1011,7 @@ function wireEvents(): void {
     }
   });
 
-  // Setup Tab: Sources & Hardware
+  // Setup Tab
   $('bSrcCamera').addEventListener('click', () => activateLiveCamera());
   $('bSrcSynthetic').addEventListener('click', () => activateSyntheticSimulator(true));
   $('bSrcPhoto').addEventListener('click', () => photoInput.click());
@@ -1277,74 +1034,15 @@ function wireEvents(): void {
     if (id) activateLiveCamera(id);
   });
 
-  const rngHw = $<HTMLInputElement>('rngHwZoom');
-  rngHw.addEventListener('input', () => {
-    const z = parseFloat(rngHw.value);
-    updateSliderFill(rngHw);
-    $('valHwZoom').textContent = `${z.toFixed(1)}×`;
-    cameraService.setHardwareZoom(z);
-  });
-
-  // Setup Tab: Windshield, Guides & Quality
-  $<HTMLSelectElement>('selViewMode').addEventListener('change', (e) => {
-    setViewMode((e.target as HTMLSelectElement).value as ViewMode);
-  });
-  $<HTMLSelectElement>('selResTier').addEventListener('change', (e) => {
-    state.resolutionTier = Number((e.target as HTMLSelectElement).value) as ResolutionTier;
-    persist();
-  });
-  $<HTMLInputElement>('chkAutoGov').addEventListener('change', (e) => {
-    state.autoFpsGovernor = (e.target as HTMLInputElement).checked;
-    persist();
-  });
   $<HTMLInputElement>('chkMirrorHud').addEventListener('change', (e) => {
     state.mount.windshieldHudMirror = (e.target as HTMLInputElement).checked;
     syncChromeState();
-    persist();
-  });
-  $<HTMLInputElement>('chkFlipV').addEventListener('change', (e) => {
-    state.mount.flipVertical = (e.target as HTMLInputElement).checked;
-    persist();
-  });
-  $<HTMLSelectElement>('selRotation').addEventListener('change', (e) => {
-    state.mount.rotation = Number((e.target as HTMLSelectElement).value) as 0 | 90 | 180 | 270;
-    persist();
-  });
-
-  $<HTMLInputElement>('chkShowTele').addEventListener('change', (e) => {
-    state.hud.showTelemetry = (e.target as HTMLInputElement).checked;
-    syncChromeState();
-    persist();
-  });
-  $<HTMLInputElement>('chkShowReticle').addEventListener('change', (e) => {
-    state.hud.showReticle = (e.target as HTMLInputElement).checked;
     persist();
   });
   $<HTMLInputElement>('chkShowCorridor').addEventListener('change', (e) => {
     state.hud.showCorridor = (e.target as HTMLInputElement).checked;
     persist();
   });
-  $<HTMLInputElement>('chkShowGrid').addEventListener('change', (e) => {
-    state.hud.showGrid = (e.target as HTMLInputElement).checked;
-    persist();
-  });
-
-  const rHy = $<HTMLInputElement>('rngHorizonY');
-  rHy.addEventListener('input', () => {
-    state.hud.horizonY = parseFloat(rHy.value);
-    updateSliderFill(rHy);
-    $('valHorizonY').textContent = state.hud.horizonY.toFixed(2);
-    persist();
-  });
-
-  const rLs = $<HTMLInputElement>('rngLaneSpread');
-  rLs.addEventListener('input', () => {
-    state.hud.laneSpread = parseFloat(rLs.value);
-    updateSliderFill(rLs);
-    $('valLaneSpread').textContent = state.hud.laneSpread.toFixed(2);
-    persist();
-  });
-
   const rDim = $<HTMLInputElement>('rngOledDim');
   rDim.addEventListener('input', () => {
     state.hud.oledDimmer = parseFloat(rDim.value);
@@ -1353,9 +1051,19 @@ function wireEvents(): void {
     syncChromeState();
     persist();
   });
+  $<HTMLSelectElement>('selResTier').addEventListener('change', (e) => {
+    state.resolutionTier = Number((e.target as HTMLSelectElement).value) as ResolutionTier;
+    persist();
+  });
+  $('bFactoryReset').addEventListener('click', () => {
+    state = createDefaultState();
+    window.history.replaceState(null, '', window.location.pathname);
+    syncAllControls();
+    persist();
+    flashStatus('All settings reset');
+  });
 
-  // Setup Tab: Saved Setups & Portability
-  // Safety (ADAS) Tab Controls
+  // Safety (ADAS) Tab
   $<HTMLInputElement>('chkAdasEnabled').addEventListener('change', (e) => {
     state.adas.enabled = (e.target as HTMLInputElement).checked;
     persist();
@@ -1375,6 +1083,9 @@ function wireEvents(): void {
   });
   $<HTMLInputElement>('chkVruDetect').addEventListener('change', (e) => {
     state.adas.vruDetection = (e.target as HTMLInputElement).checked;
+    if (state.adas.vruDetection && activeSourceKind !== 'synthetic') {
+      void neuralDetector.ensureLoaded();
+    }
     persist();
   });
   $<HTMLInputElement>('chkRiderMode').addEventListener('change', (e) => {
@@ -1419,9 +1130,9 @@ function wireEvents(): void {
     if (!sosCurrentPacket) return;
     try {
       await navigator.clipboard.writeText(buildEmergencyMessage(sosCurrentPacket));
-      flashStatus('Copied crash alert details');
+      flashStatus('Copied crash details');
     } catch {
-      flashStatus('Copy blocked by browser');
+      flashStatus('Copy blocked');
     }
   });
   $('bStrobeToggle').addEventListener('click', () => {
@@ -1431,94 +1142,20 @@ function wireEvents(): void {
     $('strobeOverlay').classList.add('hidden');
   });
 
-  $('bSavePreset').addEventListener('click', () => {
-    const inp = $<HTMLInputElement>('inpPresetName');
-    const name = inp.value.trim();
-    if (!name) return;
-    const preset: OpticalPreset = {
-      id: `custom-${Date.now()}`,
-      name,
-      shortCode: name.slice(0, 3).toUpperCase(),
-      description: 'Saved custom setup',
-      builtIn: false,
-      params: { ...state.params },
-    };
-    state.customPresets.push(preset);
-    state.presetId = preset.id;
-    inp.value = '';
-    syncAllControls();
-    persist();
-    flashStatus(`Saved · ${name}`);
-  });
-
-  $('bExportJson').addEventListener('click', () => {
-    const blob = new Blob([exportConfigJson(state)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'sightline-setup.json';
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 3000);
-    flashStatus('Saved setup file');
-  });
-
-  const presetImportInput = $<HTMLInputElement>('presetImportInput');
-  $('bImportJson').addEventListener('click', () => presetImportInput.click());
-  presetImportInput.addEventListener('change', async () => {
-    const f = presetImportInput.files?.[0];
-    if (!f) return;
-    try {
-      const txt = await f.text();
-      state = importConfigJson(txt, state);
-      syncAllControls();
-      persist();
-      flashStatus('Loaded setup file');
-    } catch (err) {
-      flashStatus(err instanceof Error ? err.message : 'Invalid file', 2400);
-    }
-    presetImportInput.value = '';
-  });
-
-  $('bCopyUrl').addEventListener('click', async () => {
-    const hash = encodeParamsToHash(state.params, state.viewMode);
-    const url = `${window.location.origin}${window.location.pathname}${hash}`;
-    window.history.replaceState(null, '', hash);
-    try {
-      await navigator.clipboard.writeText(url);
-      flashStatus('Copied share link');
-    } catch {
-      flashStatus('Updated address link');
-    }
-  });
-
-  $('bFactoryReset').addEventListener('click', () => {
-    state = createDefaultState();
-    window.history.replaceState(null, '', window.location.pathname);
-    syncAllControls();
-    persist();
-    flashStatus('Reset all settings');
-  });
-
-  // Canvas Gestures (Split Drag & Tap to Collapse/Reopen Sidecar)
+  // Canvas Gestures
   let ptr: { id: number; x: number; y: number; draggingSplit: boolean } | null = null;
-
   function computeSplitFromPointer(ev: PointerEvent): number {
     const rect = glCanvas.getBoundingClientRect();
     if (!glCanvas.width || !glCanvas.height) return state.splitPos;
     const scale = Math.min(rect.width / glCanvas.width, rect.height / glCanvas.height);
     const dw = glCanvas.width * scale;
-    const dh = glCanvas.height * scale;
-    if (state.viewMode === 'split-h') {
-      const y0 = rect.top + (rect.height - dh) * 0.5;
-      return Math.min(0.96, Math.max(0.04, (ev.clientY - y0) / dh));
-    }
     const x0 = rect.left + (rect.width - dw) * 0.5;
     return Math.min(0.96, Math.max(0.04, (ev.clientX - x0) / dw));
   }
 
   glCanvas.addEventListener('pointerdown', (ev) => {
     ptr = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, draggingSplit: false };
-    if (state.viewMode === 'split-v' || state.viewMode === 'split-h') {
+    if (state.viewMode === 'split-v') {
       const candidate = computeSplitFromPointer(ev);
       if (Math.abs(candidate - state.splitPos) < 0.08) {
         ptr.draggingSplit = true;
@@ -1563,13 +1200,13 @@ function wireEvents(): void {
       ev.preventDefault();
       if (!holdRawPeek) {
         holdRawPeek = true;
-        flashStatus('Showing original view', 0);
+        flashStatus('Showing original', 0);
       }
       return;
     }
 
     const k = ev.key.toLowerCase();
-    if (k >= '1' && k <= '9') {
+    if (k >= '1' && k <= '5') {
       const idx = Number(k) - 1;
       if (BUILTIN_PRESETS[idx]) applyPreset(BUILTIN_PRESETS[idx]);
     } else if (k === 'c') {
@@ -1623,12 +1260,11 @@ function wireEvents(): void {
 }
 
 // --- Bootstrap ---
-buildQuickAndAdvancedControls();
+buildQuickControls();
 buildSimulatorControls();
 syncAllControls();
 wireEvents();
 
-// Live 3D highway backdrop runs right behind the launch screen
 if (engine && simulator) {
   loopStarted = true;
   requestAnimationFrame(renderLoop);
