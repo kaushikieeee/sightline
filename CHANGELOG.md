@@ -4,6 +4,17 @@ All notable changes to **Sightline** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] - 2026-12-19
+
+### Added
+- **Safer Speeds on Rural Roads & Highways (ADAS Safe-Speed Co-Pilot)**: Real-time visibility-coupled stopping distance physics (`speedPhysics.ts`), vehicle class (`Car / SUV`, `Two-Wheeler`, `Heavy Truck`) and road friction (`Dry`, `Wet`, `Fog-Slick / Rural Mud`) models, live GPS/simulator speed monitoring, HUD sightline bar, and voice/chime slow-down alerts.
+- **Protecting Two-Wheeler Riders & Pedestrians (VRU Shield)**: Real-time on-device road-corridor silhouette & obstacle detector (`vruDetector.ts`) with monochrome HUD target brackets, distance/TTC readouts, Two-Wheeler Audio-First Mode, and a **Two-Wheeler Rider** drill inside the 3D simulator.
+- **Emergency Care that Saves Crash Victims (Golden-Hour Crash SOS)**: Accelerometer G-force impact monitor (`emergency.ts`), 15-second cancelable countdown, live GPS + ICE medical notes dispatch packet (`Call 112`, `SMS`, `WhatsApp`, `Copy`), and a full-screen monochrome Fog Rescue Strobe Beacon.
+- **ADAS Unit Tests**: Added `tests/adas.test.ts` covering stopping-distance physics, VRU detection, and crash packet generation.
+
+### Changed
+- **License**: Replaced MIT license with a strict **Proprietary — All Rights Reserved** license granting exclusive rights solely to Kaushik S (`package.json` marked `private: true`, `license: "UNLICENSED"`).
+
 ## [1.1.0] - 2026-12-19
 
 ### Changed

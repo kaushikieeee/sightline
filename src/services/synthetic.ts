@@ -833,7 +833,7 @@ void main() {
       float legL = sdRoundBox(pr - vec2(-0.09, 0.35) * scale, vec2(0.075, 0.35) * scale, 0.03 * scale);
       float legR = sdRoundBox(pr - vec2( 0.09, 0.35) * scale, vec2(0.075, 0.35) * scale, 0.03 * scale);
       if (min(min(torso, head), min(legL, legR)) < 0.0) col = mix(airCol, vec3(0.018), tHz);
-    } else {
+    } else if (uHazard < 3.5) {
       for (int c = 3; c >= 0; c--) {
         float cdz = hzDz + float(c) * 4.6;
         float cScale = 1.0 / (cdz * uFov);
@@ -848,6 +848,24 @@ void main() {
           col = mix(airCol, coneCol, fogTransmittance(cdz, sc, 0.3));
         }
       }
+    } else {
+      // Two-Wheeler / Scooter Rider cruising slowly on right rural shoulder with single taillight
+      float riderX = egoBase + 0.65 + sin(uTime * 1.4) * 0.14;
+      vec2 rc = projectPoint(riderX, 0.0, hzDz, horizonY, camBaseX, camSlopeX, camBaseY, camSlopeY, camH);
+      vec2 pr = sc - rc;
+      float wheel = sdRoundBox(pr - vec2(0.0, 0.32) * scale, vec2(0.11, 0.32) * scale, 0.05 * scale);
+      float bike = sdRoundBox(pr - vec2(0.0, 0.68) * scale, vec2(0.24, 0.24) * scale, 0.08 * scale);
+      float rider = sdRoundBox(pr - vec2(0.0, 1.14) * scale, vec2(0.25, 0.32) * scale, 0.10 * scale);
+      float helmet = length(pr - vec2(0.0, 1.62) * scale) - 0.16 * scale;
+      if (min(min(wheel, bike), min(rider, helmet)) < 0.0) {
+        col = mix(airCol, vec3(0.02), tHz);
+      }
+      // Single narrow red taillight + fog halo
+      vec2 tl = rc + vec2(0.0, 0.72) * scale;
+      float dtl = length(sc - tl);
+      float core = exp(-(dtl * dtl) / max(1e-5, pow(0.09 * scale, 2.0)));
+      float halo = exp(-dtl / max(0.012, (0.9 + 1.8 * uFogDensity) * scale)) * (0.25 + 0.55 * uFogDensity);
+      col += vec3(1.0, 0.22, 0.14) * (core * 1.15 + halo * 0.42) * (0.24 + 0.76 * tHz);
     }
   }
 

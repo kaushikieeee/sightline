@@ -7,6 +7,21 @@
 
 import './styles/main.css';
 import {
+  type CrashReportPacket,
+  EmergencyAndAudioService,
+  buildEmergencyMessage,
+  buildSmsUri,
+  buildWhatsAppUri,
+} from './adas/emergency';
+import {
+  type RoadSurface,
+  type SafeSpeedAssessment,
+  type VehicleClass,
+  estimateCameraVisibilityMeters,
+  evaluateSafeSpeed,
+} from './adas/speedPhysics';
+import { type DetectedVru, detectRoadHazards } from './adas/vruDetector';
+import {
   PARAM_DESCRIPTORS,
   PARAM_GROUPS,
   PARAM_MAP,
@@ -112,6 +127,7 @@ try {
 
 const cameraService = new CameraService();
 const recorder = new ViewportRecorder();
+const emergencyService = new EmergencyAndAudioService();
 let simulator: SyntheticFogSimulator | null = null;
 try {
   simulator = new SyntheticFogSimulator(1280, 720, 'interstate-fog');
@@ -122,9 +138,16 @@ try {
 let activeSourceKind: InputSourceKind = 'none';
 let activeFrameSource: FrameSource | null = null;
 let sidecarCollapsed = false;
-let activeTab: 'enhance' | 'sim' | 'setup' = 'enhance';
+let activeTab: 'enhance' | 'safety' | 'sim' | 'setup' = 'enhance';
 let holdRawPeek = false;
 let loopStarted = false;
+
+let activeVruTargets: DetectedVru[] = [];
+let activeSpeedAssessment: SafeSpeedAssessment | null = null;
+let lastVisibilityMeters = 62;
+let lastSpeedKmh = 0;
+let sosCountdownTimer: number | null = null;
+let sosCurrentPacket: CrashReportPacket | null = null;
 
 interface ParamBinding {
   input: HTMLInputElement | HTMLSelectElement;
@@ -199,7 +222,7 @@ function selectTab(tab: typeof activeTab): void {
     btn.classList.toggle('on', active);
     btn.setAttribute('aria-selected', String(active));
   });
-  (['enhance', 'sim', 'setup'] as const).forEach((id) => {
+  (['enhance', 'safety', 'sim', 'setup'] as const).forEach((id) => {
     $(`tab-${id}`).classList.toggle('hidden', id !== tab);
   });
 }
@@ -612,6 +635,18 @@ function syncAllControls(): void {
   updateSliderFill(rDim);
   $('valOledDim').textContent = `${Math.round(state.hud.oledDimmer * 100)}%`;
 
+  // Sync ADAS Safety Tab controls
+  $<HTMLInputElement>('chkAdasEnabled').checked = state.adas.enabled;
+  $<HTMLSelectElement>('selVehicleClass').value = state.adas.vehicleClass;
+  $<HTMLSelectElement>('selRoadSurface').value = state.adas.roadSurface;
+  $<HTMLInputElement>('chkVoiceAlerts').checked = state.adas.voiceAlerts;
+  $<HTMLInputElement>('chkVruDetect').checked = state.adas.vruDetection;
+  $<HTMLInputElement>('chkRiderMode').checked = state.adas.riderMode;
+  $<HTMLInputElement>('chkCrashDetect').checked = state.adas.crashDetection;
+  $<HTMLInputElement>('inpEmergNum').value = state.adas.emergencyNumber;
+  $<HTMLInputElement>('inpIcePhone').value = state.adas.iceContactPhone;
+  $<HTMLInputElement>('inpIceNotes').value = state.adas.iceMedicalNotes;
+
   renderCustomPresetList();
   syncSimulatorControls();
   syncChromeState();
@@ -677,6 +712,13 @@ function enterInstrumentStage(kind: InputSourceKind, source: FrameSource): void 
   setSidecarOpen(true);
   videoTransport.classList.toggle('hidden', kind !== 'video');
   syncChromeState();
+
+  emergencyService.startGpsTracking();
+  if (state.adas.crashDetection) {
+    emergencyService.startCrashSensor(state.adas.crashThresholdG, (peakG) => {
+      startCrashCountdown(peakG);
+    });
+  }
 
   if (!loopStarted) {
     loopStarted = true;
@@ -818,7 +860,13 @@ function renderLoop(now: number): void {
     holdRawPeek
   );
 
-  renderTacticalHud(hudCanvas, glCanvas, state.hud);
+  renderTacticalHud(
+    hudCanvas,
+    glCanvas,
+    state.hud,
+    state.adas.enabled && state.adas.vruDetection ? activeVruTargets : [],
+    state.adas.enabled ? activeSpeedAssessment : null
+  );
 
   if (now - lastTeleUpdate >= 220) {
     lastTeleUpdate = now;
@@ -833,6 +881,82 @@ function renderLoop(now: number): void {
       renderMonochromeHistogram(histCanvas, tele);
     }
 
+    // ADAS Safe-Speed + VRU Shield real-time evaluation
+    const statsBuf = engine.getStatsBuffer();
+    const gps = emergencyService.getGps();
+    $('gpsStatusHint').textContent =
+      gps.lat !== null ? `GPS ±${Math.round(gps.accuracyMeters ?? 10)}m` : 'GPS standby';
+
+    lastVisibilityMeters =
+      activeSourceKind === 'synthetic' && simulator
+        ? computeVisibilityMeters(simulator.getConfig().fogDensity)
+        : estimateCameraVisibilityMeters(
+            tele.airlight,
+            tele.meanLuminance,
+            statsBuf?.meanDarkChannel ?? tele.meanLuminance
+          );
+
+    lastSpeedKmh =
+      activeSourceKind === 'synthetic' && simulator
+        ? simulator.getConfig().paused
+          ? 0
+          : simulator.getConfig().speedKmh
+        : gps.speedKmh ?? 0;
+
+    if (state.adas.enabled) {
+      activeSpeedAssessment = evaluateSafeSpeed(lastVisibilityMeters, lastSpeedKmh, state.adas);
+      $('adasCurrSpeed').textContent = `${activeSpeedAssessment.currentSpeedKmh} km/h`;
+      $('adasSafeSpeed').textContent = `${activeSpeedAssessment.safeMaxSpeedKmh} km/h`;
+      $('adasVisDist').textContent = `${activeSpeedAssessment.visibilityMeters} m`;
+      $('adasStopDist').textContent = `${activeSpeedAssessment.stoppingDistanceMeters} m`;
+      $('adasAdvisory').textContent = activeSpeedAssessment.advisory;
+      $('adasSpeedBadge').textContent =
+        activeSpeedAssessment.status === 'danger'
+          ? 'Slow down'
+          : activeSpeedAssessment.status === 'caution'
+            ? 'Caution'
+            : 'Safe';
+      $('adasSpeedCard').classList.toggle('danger', activeSpeedAssessment.status === 'danger');
+
+      if (state.adas.vruDetection && statsBuf) {
+        activeVruTargets = detectRoadHazards(
+          statsBuf.rgba,
+          statsBuf.width,
+          statsBuf.height,
+          state.hud.horizonY,
+          lastSpeedKmh
+        );
+      } else {
+        activeVruTargets = [];
+      }
+
+      updateVruListUi(activeVruTargets);
+
+      // Voice & audio chime alerts (especially vital in Two-Wheeler Audio-First Mode)
+      if (state.adas.voiceAlerts || state.adas.riderMode) {
+        const urgentVru = activeVruTargets.find((t) => t.urgent);
+        if (urgentVru) {
+          emergencyService.playAlertChime(true);
+          emergencyService.speakAdvisory(
+            `Caution, ${urgentVru.kind} ahead, ${urgentVru.distanceMeters} meters`,
+            4500
+          );
+        } else if (activeSpeedAssessment.status === 'danger') {
+          emergencyService.playAlertChime(false);
+          emergencyService.speakAdvisory(
+            `Slow down. Safe max speed ${activeSpeedAssessment.safeMaxSpeedKmh} kilometers per hour`,
+            6500
+          );
+        }
+      }
+    } else {
+      activeSpeedAssessment = null;
+      activeVruTargets = [];
+      $('adasSpeedBadge').textContent = 'Off';
+      $('adasSpeedCard').classList.remove('danger');
+      updateVruListUi([]);
+    }
+
     if (activeSourceKind === 'video' && videoEl.duration > 0) {
       const scrub = $<HTMLInputElement>('vidScrub');
       scrub.value = String(Math.round((videoEl.currentTime / videoEl.duration) * 1000));
@@ -840,6 +964,92 @@ function renderLoop(now: number): void {
       $('vidTime').textContent = `${formatClock(videoEl.currentTime)} / ${formatClock(videoEl.duration)}`;
     }
   }
+}
+
+function updateVruListUi(targets: ReadonlyArray<DetectedVru>): void {
+  const list = $('vruStatusList');
+  const hint = $('vruCountHint');
+  if (targets.length === 0) {
+    hint.textContent = 'Clear';
+    list.textContent = 'No hazards spotted ahead.';
+    return;
+  }
+  hint.textContent = `${targets.length} spotted`;
+  list.innerHTML = '';
+  for (const t of targets) {
+    const row = document.createElement('div');
+    row.className = `vru-item${t.urgent ? ' urgent' : ''}`;
+    const ttc = t.ttcSec !== null ? ` · ${t.ttcSec}s` : '';
+    row.innerHTML = `<span>${t.kind}</span><span class="tnum">${t.distanceMeters} m${ttc}</span>`;
+    list.appendChild(row);
+  }
+}
+
+// --- Golden-Hour Crash SOS Workflow ---
+function cancelCrashCountdown(): void {
+  if (sosCountdownTimer !== null) {
+    window.clearInterval(sosCountdownTimer);
+    sosCountdownTimer = null;
+  }
+  $('sosModal').classList.add('hidden');
+  $('sosCountdownView').classList.remove('hidden');
+  $('sosDispatchView').classList.add('hidden');
+  $('strobeOverlay').classList.add('hidden');
+}
+
+function openSosDispatch(peakG: number): void {
+  if (sosCountdownTimer !== null) {
+    window.clearInterval(sosCountdownTimer);
+    sosCountdownTimer = null;
+  }
+
+  const packet: CrashReportPacket = {
+    timestampIso: new Date().toISOString(),
+    peakG,
+    speedKmh: lastSpeedKmh,
+    visibilityMeters: lastVisibilityMeters,
+    gps: emergencyService.getGps(),
+    emergencyNumber: state.adas.emergencyNumber || '112',
+    iceContactPhone: state.adas.iceContactPhone,
+    iceMedicalNotes: state.adas.iceMedicalNotes,
+  };
+  sosCurrentPacket = packet;
+
+  $('sosPacketText').textContent = buildEmergencyMessage(packet);
+  const callLink = $<HTMLAnchorElement>('aCallEmergency');
+  callLink.href = `tel:${packet.emergencyNumber}`;
+  callLink.textContent = `Call ${packet.emergencyNumber}`;
+  $<HTMLAnchorElement>('aSendSms').href = buildSmsUri(packet);
+  $<HTMLAnchorElement>('aSendWa').href = buildWhatsAppUri(packet);
+
+  $('sosModal').classList.remove('hidden');
+  $('sosCountdownView').classList.add('hidden');
+  $('sosDispatchView').classList.remove('hidden');
+  emergencyService.playAlertChime(true);
+}
+
+function startCrashCountdown(peakG: number): void {
+  if (!$('sosModal').classList.contains('hidden')) return;
+  let remaining = 15;
+  $('sosCountdownNum').textContent = String(remaining);
+  $('sosCountdownSub').textContent =
+    `Detected ${peakG.toFixed(1)}G impact. Emergency dispatch opens in ${remaining} seconds unless canceled.`;
+  $('sosModal').classList.remove('hidden');
+  $('sosCountdownView').classList.remove('hidden');
+  $('sosDispatchView').classList.add('hidden');
+
+  emergencyService.playAlertChime(true);
+  emergencyService.speakAdvisory('Crash impact detected. Tap cancel if you are safe.', 1000);
+
+  sosCountdownTimer = window.setInterval(() => {
+    remaining--;
+    $('sosCountdownNum').textContent = String(Math.max(0, remaining));
+    if (remaining <= 0) {
+      openSosDispatch(peakG);
+    } else {
+      emergencyService.playAlertChime(true);
+    }
+  }, 1000);
 }
 
 // --- Actions ---
@@ -1145,6 +1355,82 @@ function wireEvents(): void {
   });
 
   // Setup Tab: Saved Setups & Portability
+  // Safety (ADAS) Tab Controls
+  $<HTMLInputElement>('chkAdasEnabled').addEventListener('change', (e) => {
+    state.adas.enabled = (e.target as HTMLInputElement).checked;
+    persist();
+  });
+  $<HTMLSelectElement>('selVehicleClass').addEventListener('change', (e) => {
+    state.adas.vehicleClass = (e.target as HTMLSelectElement).value as VehicleClass;
+    persist();
+  });
+  $<HTMLSelectElement>('selRoadSurface').addEventListener('change', (e) => {
+    state.adas.roadSurface = (e.target as HTMLSelectElement).value as RoadSurface;
+    persist();
+  });
+  $<HTMLInputElement>('chkVoiceAlerts').addEventListener('change', (e) => {
+    state.adas.voiceAlerts = (e.target as HTMLInputElement).checked;
+    persist();
+    if (state.adas.voiceAlerts) emergencyService.playAlertChime(false);
+  });
+  $<HTMLInputElement>('chkVruDetect').addEventListener('change', (e) => {
+    state.adas.vruDetection = (e.target as HTMLInputElement).checked;
+    persist();
+  });
+  $<HTMLInputElement>('chkRiderMode').addEventListener('change', (e) => {
+    const on = (e.target as HTMLInputElement).checked;
+    state.adas.riderMode = on;
+    if (on) {
+      state.adas.vehicleClass = 'two-wheeler';
+      state.adas.voiceAlerts = true;
+      syncAllControls();
+      flashStatus('Two-Wheeler Audio-First Mode On');
+    }
+    persist();
+  });
+  $<HTMLInputElement>('chkCrashDetect').addEventListener('change', (e) => {
+    state.adas.crashDetection = (e.target as HTMLInputElement).checked;
+    if (state.adas.crashDetection) {
+      emergencyService.startCrashSensor(state.adas.crashThresholdG, (g) => startCrashCountdown(g));
+    } else {
+      emergencyService.stopCrashSensor();
+    }
+    persist();
+  });
+  $<HTMLInputElement>('inpEmergNum').addEventListener('input', (e) => {
+    state.adas.emergencyNumber = (e.target as HTMLInputElement).value.trim() || '112';
+    persist();
+  });
+  $<HTMLInputElement>('inpIcePhone').addEventListener('input', (e) => {
+    state.adas.iceContactPhone = (e.target as HTMLInputElement).value.trim();
+    persist();
+  });
+  $<HTMLInputElement>('inpIceNotes').addEventListener('input', (e) => {
+    state.adas.iceMedicalNotes = (e.target as HTMLInputElement).value;
+    persist();
+  });
+
+  $('bTriggerSos').addEventListener('click', () => openSosDispatch(0));
+  $('bTestCrash').addEventListener('click', () => startCrashCountdown(6.2));
+  $('bSosCancel').addEventListener('click', cancelCrashCountdown);
+  $('bSosNow').addEventListener('click', () => openSosDispatch(6.2));
+  $('bCloseSos').addEventListener('click', cancelCrashCountdown);
+  $('bCopySos').addEventListener('click', async () => {
+    if (!sosCurrentPacket) return;
+    try {
+      await navigator.clipboard.writeText(buildEmergencyMessage(sosCurrentPacket));
+      flashStatus('Copied crash alert details');
+    } catch {
+      flashStatus('Copy blocked by browser');
+    }
+  });
+  $('bStrobeToggle').addEventListener('click', () => {
+    $('strobeOverlay').classList.remove('hidden');
+  });
+  $('strobeOverlay').addEventListener('click', () => {
+    $('strobeOverlay').classList.add('hidden');
+  });
+
   $('bSavePreset').addEventListener('click', () => {
     const inp = $<HTMLInputElement>('inpPresetName');
     const name = inp.value.trim();

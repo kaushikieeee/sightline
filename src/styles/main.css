@@ -263,11 +263,11 @@ body {
   gap: 4px;
 }
 
-/* 3-Tab Segmented Switch */
+/* 4-Tab Segmented Switch */
 .sc-tabs {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 4px;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 3px;
   margin: 12px 14px 4px;
   padding: 3px;
   background: var(--surface);
@@ -1003,6 +1003,193 @@ kbd {
   margin: 0;
   font-size: 12px;
   color: var(--fg-muted);
+}
+
+/* ADAS Safe-Speed Card & VRU List */
+.adas-speed-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 13px 14px;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.adas-speed-card.danger {
+  background: #ffffff;
+  color: #000000;
+  border-color: #ffffff;
+}
+
+.adas-speed-card.danger .tk,
+.adas-speed-card.danger .adas-meta-row {
+  color: #262626;
+}
+
+.adas-speed-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.adas-speed-grid > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.adas-big {
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 1.15;
+}
+
+.adas-meta-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: var(--fg-muted);
+  padding-top: 8px;
+  border-top: 1px solid var(--border-faint);
+  margin-bottom: 6px;
+}
+
+.adas-advisory {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.vru-list {
+  margin-top: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-faint);
+  font-size: 12px;
+  color: var(--fg-muted);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.vru-item {
+  display: flex;
+  justify-content: space-between;
+  padding: 5px 8px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--fg);
+  font-size: 12px;
+}
+
+.vru-item.urgent {
+  background: #ffffff;
+  color: #000000;
+  font-weight: 600;
+}
+
+/* Golden-Hour Crash SOS Modal & Fog Rescue Strobe */
+.sos-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background: rgba(0, 0, 0, 0.88);
+  backdrop-filter: blur(14px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.sos-card {
+  width: min(440px, 100%);
+  background: #080808;
+  border: 1px solid #ffffff;
+  border-radius: 18px;
+  padding: 26px 24px;
+  text-align: center;
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.9);
+}
+
+.sos-eyebrow {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--fg-muted);
+  margin-bottom: 10px;
+}
+
+.sos-timer {
+  font-size: 64px;
+  font-weight: 700;
+  line-height: 1;
+  margin-bottom: 10px;
+}
+
+.sos-card h2 {
+  margin: 0 0 8px;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.sos-sub {
+  margin: 0 0 20px;
+  font-size: 13px;
+  color: var(--fg-soft);
+}
+
+.sos-packet {
+  text-align: left;
+  background: #000000;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px;
+  margin: 14px 0 18px;
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--fg-soft);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.sos-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.sos-link-btn {
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.strobe-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  animation: sosStrobe 0.65s steps(1, end) infinite;
+}
+
+.strobe-label {
+  background: #000000;
+  color: #ffffff;
+  border: 2px solid #ffffff;
+  padding: 12px 20px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+@keyframes sosStrobe {
+  0%, 49% { background: #ffffff; }
+  50%, 100% { background: #000000; }
 }
 
 /* Responsive Mobile Sidecar Drawer Overlay */

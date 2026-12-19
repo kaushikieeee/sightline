@@ -4,6 +4,7 @@
  * @author Kaushik S <https://kaushikieee.dev>
  */
 
+import { type AdasConfig, createDefaultAdasConfig } from '../adas/speedPhysics';
 import { PARAM_DESCRIPTORS, createDefaultParams, sanitizeParams } from '../config/parameters';
 import { BUILTIN_PRESETS } from '../config/presets';
 import type {
@@ -58,7 +59,44 @@ export function createDefaultState(): SightlineState {
       flipVertical: false,
       rotation: 0,
     },
+    adas: createDefaultAdasConfig(),
     customPresets: [],
+  };
+}
+
+function sanitizeAdas(raw: Partial<AdasConfig> | undefined, fallback: AdasConfig): AdasConfig {
+  if (!raw || typeof raw !== 'object') return { ...fallback };
+  const validVeh = raw.vehicleClass === 'two-wheeler' || raw.vehicleClass === 'truck' || raw.vehicleClass === 'car'
+    ? raw.vehicleClass
+    : fallback.vehicleClass;
+  const validSurf = raw.roadSurface === 'dry' || raw.roadSurface === 'wet' || raw.roadSurface === 'fog-slick'
+    ? raw.roadSurface
+    : fallback.roadSurface;
+  return {
+    enabled: typeof raw.enabled === 'boolean' ? raw.enabled : fallback.enabled,
+    vehicleClass: validVeh,
+    roadSurface: validSurf,
+    reactionTimeSec:
+      typeof raw.reactionTimeSec === 'number' && Number.isFinite(raw.reactionTimeSec)
+        ? Math.min(2.5, Math.max(0.8, raw.reactionTimeSec))
+        : fallback.reactionTimeSec,
+    voiceAlerts: typeof raw.voiceAlerts === 'boolean' ? raw.voiceAlerts : fallback.voiceAlerts,
+    vruDetection: typeof raw.vruDetection === 'boolean' ? raw.vruDetection : fallback.vruDetection,
+    riderMode: typeof raw.riderMode === 'boolean' ? raw.riderMode : fallback.riderMode,
+    crashDetection: typeof raw.crashDetection === 'boolean' ? raw.crashDetection : fallback.crashDetection,
+    crashThresholdG:
+      typeof raw.crashThresholdG === 'number' && Number.isFinite(raw.crashThresholdG)
+        ? Math.min(10, Math.max(2.5, raw.crashThresholdG))
+        : fallback.crashThresholdG,
+    emergencyNumber: typeof raw.emergencyNumber === 'string' && raw.emergencyNumber.trim()
+      ? raw.emergencyNumber.trim().slice(0, 16)
+      : fallback.emergencyNumber,
+    iceContactPhone: typeof raw.iceContactPhone === 'string'
+      ? raw.iceContactPhone.trim().slice(0, 24)
+      : fallback.iceContactPhone,
+    iceMedicalNotes: typeof raw.iceMedicalNotes === 'string'
+      ? raw.iceMedicalNotes.slice(0, 180)
+      : fallback.iceMedicalNotes,
   };
 }
 
@@ -157,6 +195,7 @@ export function loadPersistedState(storage?: Storage): SightlineState {
         typeof parsed.autoFpsGovernor === 'boolean' ? parsed.autoFpsGovernor : base.autoFpsGovernor,
       hud: sanitizeHud(parsed.hud, base.hud),
       mount: sanitizeMount(parsed.mount, base.mount),
+      adas: sanitizeAdas(parsed.adas, base.adas),
       customPresets: sanitizeCustomPresets(parsed.customPresets),
     };
   } catch {
@@ -244,6 +283,7 @@ export function exportConfigJson(state: SightlineState): string {
       params: state.params,
       hud: state.hud,
       mount: state.mount,
+      adas: state.adas,
       customPresets: state.customPresets,
     },
     null,
@@ -281,6 +321,7 @@ export function importConfigJson(jsonText: string, currentState: SightlineState)
     params: sanitizeParams(paramsObj, currentState.params),
     hud: sanitizeHud(raw.hud as Partial<HudOptions> | undefined, currentState.hud),
     mount: sanitizeMount(raw.mount as Partial<MountTransform> | undefined, currentState.mount),
+    adas: sanitizeAdas(raw.adas as Partial<AdasConfig> | undefined, currentState.adas),
     customPresets: mergedCustom,
   };
 }

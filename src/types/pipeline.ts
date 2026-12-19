@@ -173,8 +173,8 @@ export interface SimulatorConfig {
   headlightBeam: number;
   /** Reflective cat's-eye road studs & guardrails (0 | 1). */
   roadFurniture: number;
-  /** Roadside hazard obstacle: 0 = None, 1 = Stalled Vehicle, 2 = Crossing Figure, 3 = Work Zone Cones. */
-  hazardType: 0 | 1 | 2 | 3;
+  /** Roadside hazard obstacle: 0 = None, 1 = Stalled Vehicle, 2 = Crossing Figure, 3 = Work Zone Cones, 4 = Two-Wheeler Rider. */
+  hazardType: 0 | 1 | 2 | 3 | 4;
   /** Simulated CMOS sensor ISO shot noise (0..1). */
   sensorNoise: number;
   /** Camera field-of-view zoom factor (0.75..1.45). */
@@ -227,6 +227,8 @@ export interface OpticalPreset {
   params: OpticalParams;
 }
 
+import type { AdasConfig } from '../adas/speedPhysics';
+
 /** Complete persisted application state. */
 export interface SightlineState {
   presetId: string;
@@ -237,6 +239,7 @@ export interface SightlineState {
   autoFpsGovernor: boolean;
   hud: HudOptions;
   mount: MountTransform;
+  adas: AdasConfig;
   customPresets: OpticalPreset[];
 }
 

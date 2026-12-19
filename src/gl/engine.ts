@@ -100,6 +100,7 @@ export class SightlineEngine {
   private histogram = new Uint32Array(256);
 
   private meanLuminance = 0;
+  private meanDarkChannel = 0;
   private shadowClipPct = 0;
   private highlightClipPct = 0;
   private maxHistBin = 1;
@@ -693,6 +694,31 @@ export class SightlineEngine {
     this.shadowClipPct = stats.shadowClipPct;
     this.highlightClipPct = stats.highlightClipPct;
     this.maxHistBin = stats.maxHistBin;
+
+    let darkSum = 0;
+    const total = Math.max(1, this.statsW * this.statsH);
+    for (let i = 0; i < total; i++) {
+      darkSum += this.readbackBuf[i * 4] ?? 0;
+    }
+    this.meanDarkChannel = darkSum / (total * 255);
+  }
+
+  /**
+   * Returns the latest 1/8-resolution RGBA readback buffer for zero-overhead on-device VRU detection.
+   */
+  public getStatsBuffer(): {
+    rgba: Uint8Array;
+    width: number;
+    height: number;
+    meanDarkChannel: number;
+  } | null {
+    if (!this.readbackBuf || this.statsW < 1 || this.statsH < 1) return null;
+    return {
+      rgba: this.readbackBuf,
+      width: this.statsW,
+      height: this.statsH,
+      meanDarkChannel: this.meanDarkChannel,
+    };
   }
 
   /**

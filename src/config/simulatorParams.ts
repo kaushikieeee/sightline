@@ -85,13 +85,14 @@ export const SIM_PARAM_DESCRIPTORS: ReadonlyArray<SimParamDescriptor> = [
     section: 'traffic',
     control: 'select',
     min: 0,
-    max: 3,
+    max: 4,
     step: 1,
     options: [
       { value: 0, label: 'None (Clear Lane)' },
       { value: 1, label: 'Stalled Car Ahead' },
       { value: 2, label: 'Person Crossing Road' },
       { value: 3, label: 'Traffic Cones' },
+      { value: 4, label: 'Two-Wheeler Rider Ahead' },
     ],
   },
 

@@ -87,9 +87,10 @@
         </div>
       </div>
 
-      <!-- 3 Simple Top-Level Sidecar Tabs -->
+      <!-- 4 Simple Top-Level Sidecar Tabs -->
       <nav class="sc-tabs" role="tablist" aria-label="Control sections">
         <button type="button" role="tab" data-tab="enhance" class="on" aria-selected="true">Enhance</button>
+        <button type="button" role="tab" data-tab="safety" aria-selected="false">Safety</button>
         <button type="button" role="tab" data-tab="sim" aria-selected="false">3D Road</button>
         <button type="button" role="tab" data-tab="setup" aria-selected="false">Setup</button>
       </nav>
@@ -163,7 +164,111 @@
           </section>
         </div>
 
-        <!-- TAB 2: 3D ROAD SIMULATOR (Visibility meter, 6 Scenes, 22 Plain-English Controls) -->
+        <!-- TAB 2: SAFETY (ADAS Co-Pilot: Safe Speeds, Two-Wheeler/Pedestrian Shield, Crash SOS) -->
+        <div id="tab-safety" class="sc-panel hidden">
+          <!-- Domain 1: Safer Speeds on Rural Roads & Highways -->
+          <section class="sc-section">
+            <div class="sc-label-row">
+              <span class="sc-section-title">Safe Speed Co-Pilot</span>
+              <span class="sc-hint" id="adasSpeedBadge">Active</span>
+            </div>
+            <div class="adas-speed-card" id="adasSpeedCard">
+              <div class="adas-speed-grid">
+                <div>
+                  <span class="tk">Your Speed</span>
+                  <span class="adas-big tnum" id="adasCurrSpeed">0 km/h</span>
+                </div>
+                <div>
+                  <span class="tk">Safe Max Speed</span>
+                  <span class="adas-big tnum" id="adasSafeSpeed">60 km/h</span>
+                </div>
+              </div>
+              <div class="adas-meta-row">
+                <span>Visibility: <strong id="adasVisDist" class="tnum">— m</strong></span>
+                <span>Stop dist: <strong id="adasStopDist" class="tnum">— m</strong></span>
+              </div>
+              <div class="adas-advisory" id="adasAdvisory">Safe speed for current visibility</div>
+            </div>
+
+            <div class="sc-card" style="margin-top:8px;">
+              <label class="ctrl-toggle">
+                <span>Enable ADAS Co-Pilot</span>
+                <input id="chkAdasEnabled" type="checkbox" class="switch" />
+              </label>
+              <label class="ctrl-row">
+                <span class="ctrl-label">Vehicle Type</span>
+                <select id="selVehicleClass">
+                  <option value="car">Car / SUV</option>
+                  <option value="two-wheeler">Two-Wheeler (Bike / Scooter)</option>
+                  <option value="truck">Heavy Truck / Bus</option>
+                </select>
+              </label>
+              <label class="ctrl-row">
+                <span class="ctrl-label">Road Surface</span>
+                <select id="selRoadSurface">
+                  <option value="dry">Dry Asphalt</option>
+                  <option value="wet">Wet / Rainy Road</option>
+                  <option value="fog-slick">Fog-Slick / Rural Mud</option>
+                </select>
+              </label>
+              <label class="ctrl-toggle">
+                <span>Voice &amp; Chime Warnings</span>
+                <input id="chkVoiceAlerts" type="checkbox" class="switch" />
+              </label>
+            </div>
+          </section>
+
+          <!-- Domain 2: Protecting Two-Wheeler Riders & Pedestrians -->
+          <section class="sc-section">
+            <div class="sc-label-row">
+              <span class="sc-section-title">Rider &amp; Pedestrian Shield</span>
+              <span class="sc-hint" id="vruCountHint">Clear</span>
+            </div>
+            <div class="sc-card">
+              <label class="ctrl-toggle">
+                <span>Spot People, Bikes &amp; Obstacles</span>
+                <input id="chkVruDetect" type="checkbox" class="switch" />
+              </label>
+              <label class="ctrl-toggle">
+                <span>Two-Wheeler Audio-First Mode</span>
+                <input id="chkRiderMode" type="checkbox" class="switch" />
+              </label>
+              <div id="vruStatusList" class="vru-list">No hazards spotted ahead.</div>
+            </div>
+          </section>
+
+          <!-- Domain 3: Emergency Care that Saves Crash Victims -->
+          <section class="sc-section">
+            <div class="sc-label-row">
+              <span class="sc-section-title">Golden-Hour Crash SOS</span>
+              <span class="sc-hint" id="gpsStatusHint">GPS standby</span>
+            </div>
+            <div class="sc-card">
+              <label class="ctrl-toggle">
+                <span>Auto Crash Detection (Impact Sensor)</span>
+                <input id="chkCrashDetect" type="checkbox" class="switch" />
+              </label>
+              <label class="ctrl-row">
+                <span class="ctrl-label">Emergency Number</span>
+                <input id="inpEmergNum" type="text" maxlength="16" placeholder="112" />
+              </label>
+              <label class="ctrl-row">
+                <span class="ctrl-label">Family / Emergency Contact Phone</span>
+                <input id="inpIcePhone" type="text" maxlength="24" placeholder="+91 98XXXXXXXX" />
+              </label>
+              <label class="ctrl-row">
+                <span class="ctrl-label">Medical Notes (Blood Group, Allergies)</span>
+                <input id="inpIceNotes" type="text" maxlength="180" placeholder="O+, No known allergies" />
+              </label>
+              <div class="chip-grid-2" style="margin-top:6px;">
+                <button id="bTriggerSos" type="button" class="btn-solid-sm">Trigger SOS</button>
+                <button id="bTestCrash" type="button" class="btn-soft">Test Crash Alert</button>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <!-- TAB 3: 3D ROAD SIMULATOR (Visibility meter, 6 Scenes, 24 Plain-English Controls) -->
         <div id="tab-sim" class="sc-panel hidden">
           <div class="sim-banner">
             <div>
@@ -378,7 +483,7 @@
 
       <h1 id="launchTitle">See clearer in fog.</h1>
       <p class="launch-lead">
-        Uses your camera to clear haze, soften oncoming headlights, and bring out lane lines in real time. Nothing ever leaves your device.
+        Clears fog, stops oncoming glare, warns when you drive faster than visibility allows, spots riders &amp; pedestrians ahead, and sends Golden-Hour Crash SOS — privately on your device.
       </p>
 
       <div class="launch-cta-row">
@@ -443,6 +548,45 @@
         Tap the road view to hide or show the sidecar. In Before / After view, drag the white line to compare.
       </p>
     </div>
+  </div>
+
+  <!-- Golden-Hour Crash SOS Countdown & Emergency Dispatch Overlay -->
+  <div id="sosModal" class="sos-backdrop hidden" role="alertdialog" aria-modal="true" aria-labelledby="sosTitle">
+    <!-- Phase 1: 15-Second Cancelable Countdown -->
+    <div id="sosCountdownView" class="sos-card">
+      <div class="sos-eyebrow">CRASH IMPACT DETECTED</div>
+      <div class="sos-timer tnum" id="sosCountdownNum">15</div>
+      <h2 id="sosTitle">Preparing Emergency SOS</h2>
+      <p class="sos-sub" id="sosCountdownSub">
+        Automatic crash alert will open in 15 seconds unless you confirm you are safe.
+      </p>
+      <button id="bSosCancel" type="button" class="btn-hero-primary" style="width:100%;margin-bottom:10px;">
+        I am safe — Cancel SOS
+      </button>
+      <button id="bSosNow" type="button" class="btn-hero-secondary" style="width:100%;">
+        Open Emergency Dispatch Now
+      </button>
+    </div>
+
+    <!-- Phase 2: Active Golden-Hour Emergency Dispatch Packet -->
+    <div id="sosDispatchView" class="sos-card hidden">
+      <div class="sos-eyebrow">GOLDEN-HOUR EMERGENCY DISPATCH</div>
+      <h2>Crash Alert Ready</h2>
+      <pre id="sosPacketText" class="sos-packet"></pre>
+      <div class="sos-actions">
+        <a id="aCallEmergency" href="tel:112" class="btn-hero-primary sos-link-btn">Call 112</a>
+        <a id="aSendSms" href="sms:112" class="btn-hero-secondary sos-link-btn">Send SMS with GPS</a>
+        <a id="aSendWa" href="https://wa.me/" target="_blank" rel="noopener noreferrer" class="btn-hero-secondary sos-link-btn">WhatsApp Location</a>
+        <button id="bCopySos" type="button" class="btn-soft">Copy Details</button>
+        <button id="bStrobeToggle" type="button" class="btn-soft">Fog Rescue Strobe</button>
+        <button id="bCloseSos" type="button" class="btn-ghost">Dismiss</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Full-Screen Monochrome Fog Rescue Strobe Beacon -->
+  <div id="strobeOverlay" class="strobe-overlay hidden" role="button" tabindex="0" aria-label="Tap anywhere to stop rescue strobe">
+    <div class="strobe-label">SOS RESCUE BEACON · TAP TO STOP</div>
   </div>
 
   <script type="module" src="/src/main.ts"></script>

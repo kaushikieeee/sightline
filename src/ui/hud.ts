@@ -5,12 +5,16 @@
  * @author Kaushik S <https://kaushikieee.dev>
  */
 
+import type { SafeSpeedAssessment } from '../adas/speedPhysics';
+import type { DetectedVru } from '../adas/vruDetector';
 import type { FrameTelemetry, HudOptions } from '../types/pipeline';
 
 export function renderTacticalHud(
   hudCanvas: HTMLCanvasElement,
   glCanvas: HTMLCanvasElement,
-  hud: HudOptions
+  hud: HudOptions,
+  vruTargets: ReadonlyArray<DetectedVru> = [],
+  speedAssessment: SafeSpeedAssessment | null = null
 ): void {
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   const cw = Math.max(1, Math.round((hudCanvas.clientWidth || window.innerWidth) * dpr));
@@ -24,7 +28,8 @@ export function renderTacticalHud(
   if (!ctx) return;
   ctx.clearRect(0, 0, cw, ch);
 
-  if (!hud.showReticle && !hud.showCorridor && !hud.showGrid) return;
+  const hasAdasOverlay = vruTargets.length > 0 || speedAssessment !== null;
+  if (!hud.showReticle && !hud.showCorridor && !hud.showGrid && !hasAdasOverlay) return;
   if (!glCanvas.width || !glCanvas.height) return;
 
   const scale = Math.min(cw / glCanvas.width, ch / glCanvas.height);
@@ -119,6 +124,86 @@ export function renderTacticalHud(
       ctx.lineTo(cx + w, py);
       ctx.stroke();
     }
+  }
+
+  // Draw monochrome VRU (Person / Two-Wheeler / Obstacle) corner target brackets
+  if (vruTargets.length > 0) {
+    ctx.font = `600 ${Math.round(11 * dpr)}px -apple-system, BlinkMacSystemFont, "Inter", sans-serif`;
+    for (const target of vruTargets) {
+      const bx = x0 + target.x * dw;
+      const by = y0 + target.y * dh;
+      const bw = Math.max(24 * dpr, target.w * dw);
+      const bh = Math.max(24 * dpr, target.h * dh);
+      const corner = Math.min(12 * dpr, bw * 0.28, bh * 0.28);
+
+      ctx.strokeStyle = target.urgent ? '#ffffff' : 'rgba(255, 255, 255, 0.78)';
+      ctx.lineWidth = (target.urgent ? 2 : 1.3) * dpr;
+
+      ctx.beginPath();
+      // Top-left
+      ctx.moveTo(bx, by + corner); ctx.lineTo(bx, by); ctx.lineTo(bx + corner, by);
+      // Top-right
+      ctx.moveTo(bx + bw - corner, by); ctx.lineTo(bx + bw, by); ctx.lineTo(bx + bw, by + corner);
+      // Bottom-left
+      ctx.moveTo(bx, by + bh - corner); ctx.lineTo(bx, by + bh); ctx.lineTo(bx + corner, by + bh);
+      // Bottom-right
+      ctx.moveTo(bx + bw - corner, by + bh); ctx.lineTo(bx + bw, by + bh); ctx.lineTo(bx + bw, by + bh - corner);
+      ctx.stroke();
+
+      const ttcLabel = target.ttcSec !== null ? ` · ${target.ttcSec}s` : '';
+      const tag = `${target.kind} · ${target.distanceMeters}m${ttcLabel}`;
+      const padX = 6 * dpr;
+      const tagW = ctx.measureText(tag).width + padX * 2;
+      const tagH = 18 * dpr;
+      const tagY = Math.max(y0 + 4 * dpr, by - tagH - 4 * dpr);
+
+      ctx.fillStyle = target.urgent ? '#ffffff' : 'rgba(0, 0, 0, 0.78)';
+      ctx.fillRect(bx, tagY, tagW, tagH);
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.4)';
+      ctx.lineWidth = 1 * dpr;
+      ctx.strokeRect(bx, tagY, tagW, tagH);
+
+      ctx.fillStyle = target.urgent ? '#000000' : '#ffffff';
+      ctx.fillText(tag, bx + padX, tagY + 13 * dpr);
+    }
+  }
+
+  // Minimal monochrome ADAS Safe-Speed & Sightline pill at bottom-center of stage
+  if (speedAssessment) {
+    const isDanger = speedAssessment.status === 'danger';
+    const isCaution = speedAssessment.status === 'caution';
+    const pillW = Math.min(dw - 24 * dpr, 330 * dpr);
+    const pillH = 38 * dpr;
+    const px = x0 + (dw - pillW) * 0.5;
+    const py = y0 + dh - pillH - 16 * dpr;
+
+    ctx.fillStyle = isDanger ? '#ffffff' : 'rgba(6, 6, 6, 0.80)';
+    ctx.strokeStyle = isDanger ? '#ffffff' : isCaution ? 'rgba(255,255,255,0.65)' : 'rgba(255,255,255,0.22)';
+    ctx.lineWidth = (isDanger ? 1.5 : 1) * dpr;
+
+    ctx.beginPath();
+    ctx.roundRect(px, py, pillW, pillH, 10 * dpr);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = isDanger ? '#000000' : '#ffffff';
+    ctx.font = `600 ${Math.round(12 * dpr)}px -apple-system, BlinkMacSystemFont, "Inter", sans-serif`;
+    const mainTxt = isDanger
+      ? `SLOW DOWN · Safe max ${speedAssessment.safeMaxSpeedKmh} km/h`
+      : `Safe max ${speedAssessment.safeMaxSpeedKmh} km/h · Visibility ${speedAssessment.visibilityMeters} m`;
+    ctx.fillText(mainTxt, px + 12 * dpr, py + 16 * dpr);
+
+    // Stopping distance vs visibility bar
+    const barX = px + 12 * dpr;
+    const barY = py + 25 * dpr;
+    const barW = pillW - 24 * dpr;
+    const barH = 4 * dpr;
+    const fillFrac = Math.min(1, Math.max(0.05, speedAssessment.sightlineRatio));
+
+    ctx.fillStyle = isDanger ? 'rgba(0,0,0,0.2)' : 'rgba(255,255,255,0.18)';
+    ctx.fillRect(barX, barY, barW, barH);
+    ctx.fillStyle = isDanger ? '#000000' : '#ffffff';
+    ctx.fillRect(barX, barY, barW * fillFrac, barH);
   }
 
   ctx.restore();
