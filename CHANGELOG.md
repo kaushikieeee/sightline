@@ -4,6 +4,17 @@ All notable changes to **Sightline** are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] - 2026-12-19
+
+### Changed
+- **Sidecar Layout Redesign**: Replaced the top menubar + floating dock architecture with a clean two-column **Sidecar** layout (unobstructed edge-to-edge road viewport on the left, collapsible right control sidecar with 3 plain tabs: `Enhance`, `3D Road`, `Setup`).
+- **Typography & Monochrome Craft**: Switched from boxy all-caps monospace UI chrome to clean neo-grotesque sans-serif typography with tabular figures, pill toggle switches, filled monochrome sliders, and crisp 1.5px stroke SVG icons.
+- **Plain Everyday Labels**: Rewrote all 42 optical controls, 9 presets, HUD options, and telemetry labels into straightforward language with 6 primary quick sliders surfaced at the top of the `Enhance` tab.
+
+### Added
+- **GPU WebGL 3D Volumetric Fog & Highway Simulator**: Replaced the 2D canvas mockup with a real-time 3D procedural WebGL roadway featuring ground-locked perspective projection, curved & hilly multi-lane asphalt, wet specular mirror reflections, aerodynamic cars and semi-trucks with wet tire-spray plumes, elevated guardrails and highway overpasses, oncoming headlight Mie glare, refractive windshield raindrops cleared by animated wipers, and hidden roadside hazard drills.
+- **24 Interactive Simulator Controls & 6 Weather Scenarios**: Added full live controls for visibility/fog thickness, drifting mist patches, rain/snow, wet glare, curves, hills, lane count, speed/pause, traffic density, driver mount height, lane position, raindrops, wipers, and camera grain, plus a live launch-screen 3D highway backdrop.
+
 ## [1.0.0] - 2026-12-19
 
 ### Added

@@ -106,4 +106,11 @@ Sightline exposes **42 GPU optical parameters**, **7 diagnostic viewport modes**
 - **Inverted Mount Vertical Flip** — Flips Y axis for overhead sun-visor or inverted suction mounts.
 - **Sensor Quadrant Rotation (`0° / 90° / 180° / 270°`)** — Aligns arbitrarily oriented cradle mounts.
 - **Internal Resolution Ceiling (`640px / 960px / 1280px / 1920px`) + Auto FPS Governor** — Balances optical sharpness against battery draw and thermal throttling.
-- **Tactical HUD Overlays** — Toggleable 256-bin luminance histogram (with vertical white Airlight $A$ bar), shadow/highlight clipping percentages, vanishing-point pitch reticle, adjustable perspective lane-corridor guides, calibration grid, and an **OLED Cabin Brightness Cap (`25% – 100%`)**.
+## 4. Interactive 3D Road Simulator Controls (24)
+
+Accessible directly inside the Sidecar's **3D Road** tab (or press `G`), with 6 one-tap scenes (`Interstate Fog`, `Alpine Whiteout`, `Midnight Glare`, `Valley Mist`, `Storm Expressway`, `Hazard Obstacle`), live road visibility distance in meters, Pause/Resume, and Before/After comparison:
+
+- **Weather & Fog (7):** `Fog Thickness`, `Drifting Mist Patches`, `Fog Brightness`, `Daylight`, `Rain or Snow` (`None` / `Rain` / `Snow`), `Rain / Snow Strength`, `Wet Road Reflections`.
+- **Road & Speed (6):** `Driving Speed` (`0 – 160 km/h`), `Road Curves`, `Hills`, `Road Size` (`2-Lane` / `4-Lane` / `6-Lane`), `Guardrails & Reflectors`, `Highway Overpasses`.
+- **Traffic, Lights & Hazards (5):** `Cars Ahead` (`0 – 4`), `Oncoming Headlights` (`0 – 3`), `Streetlights`, `Your Headlight Glow`, `Hidden Road Hazard` (`None` / `Stalled Car` / `Person Crossing` / `Traffic Cones`).
+- **Car View & Windshield (6):** `Driver Height` (`0.95 – 2.40 m`), `Lane Position`, `Camera Lens View`, `Raindrops on Glass`, `Windshield Wipers` (`Off` / `Slow` / `Fast`), `Camera Grain`.

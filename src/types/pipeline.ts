@@ -126,8 +126,68 @@ export type ResolutionTier = 640 | 960 | 1280 | 1920;
 /** Active media input source type. */
 export type InputSourceKind = 'none' | 'camera' | 'photo' | 'video' | 'synthetic';
 
-/** Synthetic fog simulator weather profile. */
-export type SyntheticSceneMode = 'highway-fog' | 'night-glare' | 'whiteout-curves';
+/** Synthetic fog simulator scenario preset IDs. */
+export type SyntheticSceneMode =
+  | 'interstate-fog'
+  | 'alpine-whiteout'
+  | 'midnight-glare'
+  | 'valley-mist'
+  | 'gantry-rain'
+  | 'hazard-drill';
+
+/** Comprehensive real-time configuration for the GPU 3D volumetric roadway simulator. */
+export interface SimulatorConfig {
+  scenario: SyntheticSceneMode;
+  paused: boolean;
+  /** Vehicle cruising speed in km/h (0..160). */
+  speedKmh: number;
+  /** Atmospheric scattering density beta (0..1). */
+  fogDensity: number;
+  /** Drifting low-lying FBM mist bank patchiness (0..1). */
+  fogPatchiness: number;
+  /** Atmospheric veil luminance A (0.06..1.0). */
+  airlightLevel: number;
+  /** Ambient daylight vs midnight sky (0 = night, 1 = overcast day). */
+  daylight: number;
+  /** Horizontal road spline curvature amplitude (0..1). */
+  curvature: number;
+  /** Vertical rolling hill elevation amplitude (0..1). */
+  hills: number;
+  /** Road width / lane layout (2, 4, or 6 lanes). */
+  lanes: 2 | 4 | 6;
+  /** Wet asphalt specular reflection intensity (0..1). */
+  wetAsphalt: number;
+  /** Precipitation kind: 0 = None, 1 = Rain, 2 = Snow. */
+  precipType: 0 | 1 | 2;
+  /** Rain or snow intensity (0..1). */
+  precipIntensity: number;
+  /** Windshield wiper cadence: 0 = Off, 1 = Intermittent, 2 = Fast. */
+  wipers: 0 | 1 | 2;
+  /** Number of lead vehicles ahead in traffic (0..4). */
+  leadTraffic: number;
+  /** Number of oncoming vehicles with headlight glare (0..3). */
+  oncomingTraffic: number;
+  /** Overhead streetlamp gantry light shaft intensity (0..1). */
+  streetlamps: number;
+  /** Own vehicle headlight forward beam & backscatter (0..1). */
+  headlightBeam: number;
+  /** Reflective cat's-eye road studs & guardrails (0 | 1). */
+  roadFurniture: number;
+  /** Roadside hazard obstacle: 0 = None, 1 = Stalled Vehicle, 2 = Crossing Figure, 3 = Work Zone Cones. */
+  hazardType: 0 | 1 | 2 | 3;
+  /** Simulated CMOS sensor ISO shot noise (0..1). */
+  sensorNoise: number;
+  /** Camera field-of-view zoom factor (0.75..1.45). */
+  cameraFov: number;
+  /** Camera mounting height in meters (0.95 coupe .. 2.40 truck). */
+  cameraHeight: number;
+  /** Lateral lane position offset (-1 left lane .. +1 right shoulder). */
+  lanePosition: number;
+  /** Windshield raindrop refraction beads (0..1). */
+  windshieldDrops: number;
+  /** Overhead highway bridges / arch overpasses (0 | 1). */
+  bridges: number;
+}
 
 /** HUD geometric overlay options. */
 export interface HudOptions {

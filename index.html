@@ -6,358 +6,441 @@
   <meta name="theme-color" content="#000000" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="description" content="Sightline — Real-time on-device WebGL atmospheric dehazing, road-geometry enhancement, and low-visibility optical instrument by Kaushik." />
+  <meta name="description" content="Sightline — Clearer visibility for foggy and dark roads. Runs privately on your device." />
   <link rel="manifest" href="./manifest.webmanifest" />
   <link rel="icon" type="image/svg+xml" href="./icon.svg" />
-  <title>SIGHTLINE — Optical Dehazing Instrument</title>
+  <title>Sightline</title>
 </head>
 <body>
-  <a class="skip-link" href="#bar">Skip to instrument controls</a>
+  <a class="skip-link" href="#sidecar">Skip to controls</a>
 
-  <!-- Optical Viewport Stage -->
-  <main id="stage" aria-label="Optical viewport">
-    <canvas id="cv" aria-label="Processed optical output"></canvas>
-    <canvas id="hudCv" aria-hidden="true"></canvas>
-
-    <!-- Quad Mode Corner Labels -->
-    <div id="quadLabels" class="quad-labels hidden" aria-hidden="true">
-      <span class="ql tl">01 // RAW SENSOR</span>
-      <span class="ql tr">02 // TRANSMISSION t(x)</span>
-      <span class="ql bl">03 // STRUCTURAL EDGES</span>
-      <span class="ql br">04 // SIGHTLINE OUTPUT</span>
-    </div>
-
-    <!-- Recording & Hold-to-Peek Status Pill -->
-    <div id="statusBadge" class="status-badge hidden" role="status" aria-live="polite"></div>
-  </main>
-
-  <!-- Hidden Media Sources -->
+  <!-- Hidden Media Sinks & File Inputs -->
   <video id="vid" playsinline muted autoplay></video>
   <input id="photoInput" type="file" accept="image/*" hidden />
   <input id="videoInput" type="file" accept="video/*" hidden />
   <input id="presetImportInput" type="file" accept="application/json,.json" hidden />
 
-  <!-- Top Command Rail -->
-  <header id="bar" class="top-rail hidden" role="toolbar" aria-label="Sightline primary controls">
-    <div class="rail-brand" title="Return to Source Console" id="bHome" role="button" tabindex="0">
-      <span class="brand-mark"></span>
-      <span class="brand-text">SIGHTLINE</span>
-    </div>
+  <!-- Clean Two-Column Sidecar Shell: Pure Unobstructed Road Stage + Docked Right Sidecar -->
+  <div id="appShell" class="app-shell">
+    <!-- Left / Main Full-Height Road Viewport -->
+    <main id="stage" class="stage" aria-label="Road view">
+      <canvas id="cv" aria-label="Processed road view"></canvas>
+      <canvas id="hudCv" aria-hidden="true"></canvas>
 
-    <span class="rail-sep" aria-hidden="true"></span>
+      <!-- 4-View Labels (shown only in 4-View mode) -->
+      <div id="quadLabels" class="quad-labels hidden" aria-hidden="true">
+        <span class="ql tl">Original</span>
+        <span class="ql tr">Fog Depth</span>
+        <span class="ql bl">Road Edges</span>
+        <span class="ql br">Enhanced</span>
+      </div>
 
-    <!-- Scenario Presets -->
-    <div id="presetStrip" class="preset-strip" role="group" aria-label="Optical presets"></div>
+      <!-- Subtle Transient Notification Pill -->
+      <div id="statusBadge" class="status-badge hidden" role="status" aria-live="polite"></div>
 
-    <span class="rail-sep" aria-hidden="true"></span>
+      <!-- Single Discreet Reopen Pill (only shown when Sidecar is collapsed) -->
+      <button id="bOpenSidecar" type="button" class="reopen-pill hidden" aria-label="Open controls sidecar">
+        <svg class="ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5">
+          <rect x="2.5" y="3.5" width="15" height="13" rx="2"/>
+          <line x1="12.5" y1="3.5" x2="12.5" y2="16.5"/>
+        </svg>
+        <span>Controls</span>
+      </button>
 
-    <!-- Viewport & Hardware Controls -->
-    <div class="rail-actions" role="group" aria-label="Instrument actions">
-      <button id="bViewMode" type="button" title="Cycle Diagnostic View Mode (C)">
-        <span class="k-tag">VIEW</span> <span id="lblViewMode">ENH</span>
-      </button>
-      <button id="bHudToggle" type="button" title="Toggle Reticle & Telemetry HUD (H)">
-        <span class="k-tag">HUD</span>
-      </button>
-      <button id="bMirrorHud" type="button" title="Windshield HUD Reflection Mirror (M)">
-        <span class="k-tag">HUD-MIRROR</span>
-      </button>
-      <button id="bTorch" type="button" class="hidden" title="Toggle Hardware Camera Torch">
-        <span class="k-tag">TORCH</span>
-      </button>
-      <button id="bLens" type="button" class="hidden" title="Cycle Camera Lens">
-        <span class="k-tag">LENS</span>
-      </button>
-      <button id="bSnap" type="button" title="Export PNG Frame Snapshot (S)">
-        <span class="k-tag">SNAP</span>
-      </button>
-      <button id="bRec" type="button" title="Record Processed Video Clip (R)">
-        <span class="k-tag" id="lblRec">REC</span>
-      </button>
-      <button id="bTune" type="button" title="Open 42-Parameter Optical Inspector (T)">
-        <span class="k-tag">INSPECTOR</span>
-      </button>
-      <button id="bFull" type="button" title="Toggle Fullscreen (F)">
-        <span class="k-tag">FULL</span>
-      </button>
-      <button id="bHelp" type="button" title="Keyboard Shortcuts & Reference (?)">
-        <span class="k-tag">?</span>
-      </button>
-    </div>
+      <!-- Video Playback Bar (shown only when testing with an uploaded video) -->
+      <div id="videoTransport" class="video-transport hidden" role="region" aria-label="Video playback">
+        <button id="bVidPlay" type="button" class="btn-soft">Pause</button>
+        <input id="vidScrub" type="range" min="0" max="1000" value="0" aria-label="Video timeline" />
+        <span id="vidTime" class="tnum">00:00 / 00:00</span>
+      </div>
+    </main>
 
-    <div class="rail-fps" id="fpsReadout" aria-live="off">-- FPS</div>
-  </header>
+    <!-- Right Docked Sidecar Panel (No Top Menubar!) -->
+    <aside id="sidecar" class="sidecar hidden" aria-label="Sightline Controls Sidecar">
+      <!-- Sidecar Header -->
+      <div class="sc-header">
+        <button id="bHome" type="button" class="sc-brand" title="Back to start screen">
+          <svg class="ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5">
+            <circle cx="10" cy="10" r="6.5" />
+            <line x1="10" y1="2" x2="10" y2="5" />
+            <line x1="10" y1="15" x2="10" y2="18" />
+            <line x1="2" y1="10" x2="5" y2="10" />
+            <line x1="15" y1="10" x2="18" y2="10" />
+          </svg>
+          <div>
+            <div class="sc-brand-title">Sightline</div>
+            <div class="sc-brand-meta">
+              <span id="sourceLabel">3D Road</span> · <span id="fpsReadout" class="tnum">-- fps</span>
+            </div>
+          </div>
+        </button>
 
-  <!-- Video Playback Transport Bar (shown when testing with uploaded dashcam video) -->
-  <div id="videoTransport" class="video-transport hidden" role="region" aria-label="Video playback controls">
-    <button id="bVidPlay" type="button">PAUSE</button>
-    <input id="vidScrub" type="range" min="0" max="1000" value="0" aria-label="Video timeline" />
-    <span id="vidTime" class="mono">00:00 / 00:00</span>
+        <div class="sc-head-actions">
+          <button id="bResetAll" type="button" class="btn-ghost" title="Reset current settings">Reset</button>
+          <button id="bCollapseSidecar" type="button" class="icon-btn" title="Hide sidecar for full view (T)" aria-label="Hide sidecar">
+            <svg class="ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5">
+              <rect x="2.5" y="3.5" width="15" height="13" rx="2"/>
+              <line x1="12.5" y1="3.5" x2="12.5" y2="16.5"/>
+              <path d="M6.5 8l2 2-2 2" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- 3 Simple Top-Level Sidecar Tabs -->
+      <nav class="sc-tabs" role="tablist" aria-label="Control sections">
+        <button type="button" role="tab" data-tab="enhance" class="on" aria-selected="true">Enhance</button>
+        <button type="button" role="tab" data-tab="sim" aria-selected="false">3D Road</button>
+        <button type="button" role="tab" data-tab="setup" aria-selected="false">Setup</button>
+      </nav>
+
+      <!-- Scrollable Sidecar Body -->
+      <div class="sc-body">
+        <!-- TAB 1: ENHANCE (Presets, Compare, 6 Everyday Sliders, Optional Brightness Graph, All 42 Controls) -->
+        <div id="tab-enhance" class="sc-panel">
+          <!-- Screen View / Compare Switcher -->
+          <section class="sc-section">
+            <div class="sc-label-row">
+              <span class="sc-section-title">Screen View</span>
+              <span class="sc-hint" id="activeViewHint">Enhanced</span>
+            </div>
+            <div id="viewSegmented" class="chip-grid-3">
+              <button type="button" data-view="enhanced" class="on">Enhanced</button>
+              <button type="button" data-view="split-v">Before / After</button>
+              <button type="button" data-view="quad">4-View</button>
+              <button type="button" data-view="transmission">Fog Map</button>
+              <button type="button" data-view="edges">Edges Only</button>
+              <button type="button" data-view="raw">Original</button>
+            </div>
+          </section>
+
+          <!-- Driving Presets -->
+          <section class="sc-section">
+            <div class="sc-label-row">
+              <span class="sc-section-title">Presets</span>
+              <span class="sc-hint" id="inspActivePreset">Dense Fog</span>
+            </div>
+            <div id="presetStrip" class="chip-grid-3"></div>
+          </section>
+
+          <!-- 6 Everyday Quick Sliders -->
+          <section class="sc-section">
+            <div class="sc-label-row">
+              <span class="sc-section-title">Quick Adjustments</span>
+              <span class="sc-hint">Double-click to reset</span>
+            </div>
+            <div id="quickSlidersContainer" class="sc-card"></div>
+          </section>
+
+          <!-- Optional Live Brightness Graph (cleanly inside Sidecar, never blocking road) -->
+          <section id="telemetryCard" class="sc-section">
+            <div class="sc-label-row">
+              <span class="sc-section-title">Brightness Graph</span>
+              <span id="teleRes" class="sc-hint tnum">—</span>
+            </div>
+            <div class="sc-card tele-box">
+              <canvas id="histCv" width="256" height="48" aria-label="Brightness graph"></canvas>
+              <div class="tele-row">
+                <div><span class="tk">Fog Level</span><span id="teleAir" class="tv tnum">—</span></div>
+                <div><span class="tk">Brightness</span><span id="teleLum" class="tv tnum">—</span></div>
+                <div><span class="tk">Speed</span><span id="teleMs" class="tv tnum">—</span></div>
+              </div>
+            </div>
+          </section>
+
+          <!-- All 42 Fine-Tuning Controls (Cleanly tucked into collapsible drawer) -->
+          <section class="sc-section">
+            <button id="bToggleAdvanced" type="button" class="advanced-toggle">
+              <span>All 42 Fine-Tuning Controls</span>
+              <span id="advChevron">+</span>
+            </button>
+            <div id="advancedWrap" class="advanced-wrap hidden">
+              <div class="param-search-wrap">
+                <input id="paramSearch" type="search" placeholder="Find a setting (e.g. glare, lanes, grain)…" aria-label="Search settings" />
+              </div>
+              <div id="paramGroupsContainer"></div>
+            </div>
+          </section>
+        </div>
+
+        <!-- TAB 2: 3D ROAD SIMULATOR (Visibility meter, 6 Scenes, 22 Plain-English Controls) -->
+        <div id="tab-sim" class="sc-panel hidden">
+          <div class="sim-banner">
+            <div>
+              <div class="sim-mor-label">Road Visibility</div>
+              <div class="sim-mor-val tnum" id="simVisibilityVal">62 m</div>
+            </div>
+            <div class="sim-banner-actions">
+              <button id="bSimPause" type="button" class="btn-soft">Pause</button>
+              <button id="bSimSplit" type="button" class="btn-soft">Compare</button>
+            </div>
+          </div>
+
+          <section class="sc-section">
+            <div class="sc-section-title" style="margin-bottom:8px;">Weather &amp; Road Scenes</div>
+            <div id="simScenarioGrid" class="chip-grid-2"></div>
+          </section>
+
+          <div id="simControlsContainer"></div>
+        </div>
+
+        <!-- TAB 3: SETUP (Input Source, Camera Hardware, Windshield Mount, Guides, Saved Setups) -->
+        <div id="tab-setup" class="sc-panel hidden">
+          <section class="sc-section">
+            <div class="sc-section-title" style="margin-bottom:8px;">Video Source</div>
+            <div class="chip-grid-2">
+              <button id="bSrcCamera" type="button" class="btn-soft">Rear Camera</button>
+              <button id="bSrcSynthetic" type="button" class="btn-soft">3D Fog Road</button>
+              <button id="bSrcPhoto" type="button" class="btn-soft">Load Photo</button>
+              <button id="bSrcVideo" type="button" class="btn-soft">Load Video</button>
+            </div>
+          </section>
+
+          <section id="cameraHardwareCard" class="sc-section hidden">
+            <div class="sc-section-title" style="margin-bottom:8px;">Camera Controls</div>
+            <div class="sc-card">
+              <label class="ctrl-row">
+                <span class="ctrl-label">Camera Lens</span>
+                <select id="selCameraDevice">
+                  <option value="">Default Rear Camera</option>
+                </select>
+              </label>
+              <div class="chip-grid-2" style="margin-bottom:10px;">
+                <button id="bTorch" type="button" class="btn-soft hidden">Flashlight</button>
+                <button id="bLens" type="button" class="btn-soft hidden">Switch Lens</button>
+              </div>
+              <label class="ctrl-slider hidden" id="hwZoomWrap">
+                <span class="ctrl-label">Camera Lens Zoom</span>
+                <span id="valHwZoom" class="ctrl-val tnum">1.0×</span>
+                <input id="rngHwZoom" type="range" min="1" max="5" step="0.1" value="1" />
+              </label>
+            </div>
+          </section>
+
+          <section class="sc-section">
+            <div class="sc-section-title" style="margin-bottom:8px;">Windshield &amp; Screen</div>
+            <div class="sc-card">
+              <label class="ctrl-toggle">
+                <span>Flip for Windshield Reflection</span>
+                <input id="chkMirrorHud" type="checkbox" class="switch" />
+              </label>
+              <label class="ctrl-toggle">
+                <span>Flip Upside Down</span>
+                <input id="chkFlipV" type="checkbox" class="switch" />
+              </label>
+              <label class="ctrl-row">
+                <span class="ctrl-label">Rotate Picture</span>
+                <select id="selRotation">
+                  <option value="0">Normal (0°)</option>
+                  <option value="90">Turn Right (90°)</option>
+                  <option value="180">Upside Down (180°)</option>
+                  <option value="270">Turn Left (270°)</option>
+                </select>
+              </label>
+              <label class="ctrl-slider">
+                <span class="ctrl-label">Screen Dimmer (Night Safety)</span>
+                <span id="valOledDim" class="ctrl-val tnum">100%</span>
+                <input id="rngOledDim" type="range" min="0.25" max="1.0" step="0.05" />
+              </label>
+            </div>
+          </section>
+
+          <section class="sc-section">
+            <div class="sc-section-title" style="margin-bottom:8px;">Road Guides</div>
+            <div class="sc-card">
+              <label class="ctrl-toggle">
+                <span>Show Brightness Graph</span>
+                <input id="chkShowTele" type="checkbox" class="switch" />
+              </label>
+              <label class="ctrl-toggle">
+                <span>Center Horizon Line</span>
+                <input id="chkShowReticle" type="checkbox" class="switch" />
+              </label>
+              <label class="ctrl-toggle">
+                <span>Lane Guide Lines</span>
+                <input id="chkShowCorridor" type="checkbox" class="switch" />
+              </label>
+              <label class="ctrl-toggle">
+                <span>Alignment Grid</span>
+                <input id="chkShowGrid" type="checkbox" class="switch" />
+              </label>
+              <label class="ctrl-slider">
+                <span class="ctrl-label">Horizon Height</span>
+                <span id="valHorizonY" class="ctrl-val tnum">0.46</span>
+                <input id="rngHorizonY" type="range" min="0.15" max="0.85" step="0.01" />
+              </label>
+              <label class="ctrl-slider">
+                <span class="ctrl-label">Lane Guide Width</span>
+                <span id="valLaneSpread" class="ctrl-val tnum">0.68</span>
+                <input id="rngLaneSpread" type="range" min="0.25" max="1.0" step="0.01" />
+              </label>
+            </div>
+          </section>
+
+          <section class="sc-section">
+            <div class="sc-section-title" style="margin-bottom:8px;">Performance &amp; Quality</div>
+            <div class="sc-card">
+              <label class="ctrl-row">
+                <span class="ctrl-label">Picture Quality</span>
+                <select id="selResTier">
+                  <option value="640">Fast (Battery Saver)</option>
+                  <option value="960">Balanced</option>
+                  <option value="1280">Sharp HD</option>
+                  <option value="1920">Ultra HD</option>
+                </select>
+              </label>
+              <label class="ctrl-toggle">
+                <span>Auto Smooth Speed</span>
+                <input id="chkAutoGov" type="checkbox" class="switch" />
+              </label>
+              <label class="ctrl-row">
+                <span class="ctrl-label">Split Screen Direction</span>
+                <select id="selViewMode">
+                  <option value="enhanced">Full Enhanced</option>
+                  <option value="split-v">Left / Right Split</option>
+                  <option value="split-h">Top / Bottom Split</option>
+                  <option value="quad">4-View Grid</option>
+                  <option value="transmission">Fog Depth Map</option>
+                  <option value="edges">Edges Only</option>
+                  <option value="raw">Original Picture</option>
+                </select>
+              </label>
+            </div>
+          </section>
+
+          <section class="sc-section">
+            <div class="sc-section-title" style="margin-bottom:8px;">Saved Setups</div>
+            <div class="sc-card">
+              <div class="inline-form" style="margin-bottom:10px;">
+                <input id="inpPresetName" type="text" maxlength="32" placeholder="Name your setup…" aria-label="Custom setup name" />
+                <button id="bSavePreset" type="button" class="btn-solid-sm">Save</button>
+              </div>
+              <div id="customPresetList" class="preset-list" style="margin-bottom:12px;"></div>
+              <div class="chip-grid-2">
+                <button id="bExportJson" type="button" class="btn-soft">Save File</button>
+                <button id="bImportJson" type="button" class="btn-soft">Load File</button>
+                <button id="bCopyUrl" type="button" class="btn-soft">Copy Link</button>
+                <button id="bFactoryReset" type="button" class="btn-soft">Reset All</button>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+
+      <!-- Compact Pinned Sidecar Utility Footer -->
+      <footer class="sc-footer" aria-label="Quick actions">
+        <button id="bSnap" type="button" class="foot-btn" title="Save photo (S)">
+          <svg class="ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5">
+            <rect x="2.5" y="5" width="15" height="11" rx="2"/>
+            <circle cx="10" cy="10.5" r="2.8"/>
+            <path d="M7 5l1.2-2h3.6L13 5"/>
+          </svg>
+          <span>Photo</span>
+        </button>
+        <button id="bRec" type="button" class="foot-btn" title="Record clip (R)">
+          <svg class="ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5">
+            <circle cx="10" cy="10" r="7"/>
+            <circle cx="10" cy="10" r="3" fill="currentColor" stroke="none"/>
+          </svg>
+          <span id="lblRec">Record</span>
+        </button>
+        <button id="bMirrorHud" type="button" class="foot-btn" title="Flip for windshield (M)">
+          <svg class="ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5">
+            <line x1="10" y1="3" x2="10" y2="17" stroke-dasharray="2 2"/>
+            <path d="M7.5 6.5L3.5 10l4 3.5M12.5 6.5l4 3.5-4 3.5" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <span>Flip</span>
+        </button>
+        <button id="bFull" type="button" class="foot-btn" title="Fullscreen (F)">
+          <svg class="ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5">
+            <path d="M3.5 7.5V3.5h4M16.5 7.5V3.5h-4M3.5 12.5v4h4M16.5 12.5v4h-4" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+          <span>Full</span>
+        </button>
+        <button id="bHelp" type="button" class="foot-btn" title="Shortcuts (?)">
+          <svg class="ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5">
+            <circle cx="10" cy="10" r="7.5"/>
+            <path d="M8 7.8a2 2 0 113 1.7c-.6.4-1 .8-1 1.6M10 13.8h.01" stroke-linecap="round"/>
+          </svg>
+          <span>Keys</span>
+        </button>
+      </footer>
+    </aside>
   </div>
 
-  <!-- Bottom-Left Live Telemetry & 256-Bin Luminance Histogram -->
-  <aside id="telemetryCard" class="telemetry-card hidden" aria-label="Live radiometric telemetry">
-    <div class="tele-header">
-      <span>RADIOMETRIC TELEMETRY</span>
-      <span id="teleGlVer">WEBGL2</span>
-    </div>
-    <canvas id="histCv" width="256" height="54" aria-label="256-bin luminance histogram"></canvas>
-    <div class="tele-grid">
-      <div><span class="tk">RES</span><span id="teleRes" class="tv">----×----</span></div>
-      <div><span class="tk">FRAME</span><span id="teleMs" class="tv">--.- ms</span></div>
-      <div><span class="tk">AIRLIGHT A</span><span id="teleAir" class="tv">0.00</span></div>
-      <div><span class="tk">MEAN Y</span><span id="teleLum" class="tv">0.00</span></div>
-      <div><span class="tk">SHD CLIP</span><span id="teleShd" class="tv">0.0%</span></div>
-      <div><span class="tk">HLT CLIP</span><span id="teleHlt" class="tv">0.0%</span></div>
-    </div>
-  </aside>
-
-  <!-- Right-Side Multi-Tab Optical Inspector Drawer -->
-  <aside id="inspector" class="inspector hidden" aria-label="Optical parameter inspector">
-    <div class="insp-header">
-      <div>
-        <div class="insp-eyebrow">OPTICAL PIPELINE INSPECTOR</div>
-        <div class="insp-title" id="inspActivePreset">DENSE FOG</div>
-      </div>
-      <div class="insp-header-btns">
-        <button id="bResetAll" type="button" title="Reset active preset parameters">RESET</button>
-        <button id="bCloseInsp" type="button" aria-label="Close inspector">✕</button>
-      </div>
-    </div>
-
-    <!-- Inspector Top Tabs: Pipeline | System & HUD | Presets & I/O | Source -->
-    <nav class="insp-tabs" role="tablist" aria-label="Inspector sections">
-      <button type="button" role="tab" data-tab="params" class="on" aria-selected="true">OPTICS (42)</button>
-      <button type="button" role="tab" data-tab="system" aria-selected="false">HUD &amp; MOUNT</button>
-      <button type="button" role="tab" data-tab="presets" aria-selected="false">PRESETS</button>
-      <button type="button" role="tab" data-tab="source" aria-selected="false">SOURCE</button>
-    </nav>
-
-    <!-- Tab 1: 42 Optical Shader Parameters (8 Collapsible Groups + Search Filter) -->
-    <div id="tab-params" class="insp-panel">
-      <div class="param-search-wrap">
-        <input id="paramSearch" type="search" placeholder="Filter 42 optical parameters..." aria-label="Filter optical parameters" />
-      </div>
-      <div id="paramGroupsContainer"></div>
-    </div>
-
-    <!-- Tab 2: Viewport, Resolution, Physical Mount & Tactical HUD Options -->
-    <div id="tab-system" class="insp-panel hidden">
-      <section class="sys-block">
-        <h3>VIEWPORT &amp; DIAGNOSTICS</h3>
-        <label class="ctrl-row">
-          <span class="ctrl-label">Diagnostic View Mode</span>
-          <select id="selViewMode">
-            <option value="enhanced">01 — Enhanced Sightline</option>
-            <option value="split-v">02 — Vertical Split (Raw | Enhanced)</option>
-            <option value="split-h">03 — Horizontal Split (Raw / Enhanced)</option>
-            <option value="quad">04 — Quad 2×2 Telemetry Matrix</option>
-            <option value="transmission">05 — Atmospheric Transmission t(x)</option>
-            <option value="edges">06 — Structural Edge Radar (B&amp;W)</option>
-            <option value="raw">07 — Raw Sensor Bypass</option>
-          </select>
-        </label>
-        <label class="ctrl-row">
-          <span class="ctrl-label">Internal Resolution Ceiling</span>
-          <select id="selResTier">
-            <option value="640">640px — Ultra-Fast Low Power</option>
-            <option value="960">960px — Balanced Mobile</option>
-            <option value="1280">1280px — HD Standard</option>
-            <option value="1920">1920px — Full HD Precision</option>
-          </select>
-        </label>
-        <label class="ctrl-toggle">
-          <span>Auto FPS Resolution Governor</span>
-          <input id="chkAutoGov" type="checkbox" />
-        </label>
-      </section>
-
-      <section class="sys-block">
-        <h3>PHYSICAL MOUNT &amp; WINDSHIELD PROJECTION</h3>
-        <label class="ctrl-toggle">
-          <span>Windshield HUD Horizontal Mirror</span>
-          <input id="chkMirrorHud" type="checkbox" />
-        </label>
-        <label class="ctrl-toggle">
-          <span>Inverted Mount Vertical Flip</span>
-          <input id="chkFlipV" type="checkbox" />
-        </label>
-        <label class="ctrl-row">
-          <span class="ctrl-label">Sensor Quadrant Rotation</span>
-          <select id="selRotation">
-            <option value="0">0° — Landscape / Standard</option>
-            <option value="90">90° — Clockwise</option>
-            <option value="180">180° — Inverted</option>
-            <option value="270">270° — Counter-Clockwise</option>
-          </select>
-        </label>
-      </section>
-
-      <section class="sys-block">
-        <h3>TACTICAL HUD &amp; CABIN SAFETY</h3>
-        <label class="ctrl-toggle">
-          <span>Radiometric Histogram &amp; Telemetry</span>
-          <input id="chkShowTele" type="checkbox" />
-        </label>
-        <label class="ctrl-toggle">
-          <span>Vanishing-Point Pitch Reticle</span>
-          <input id="chkShowReticle" type="checkbox" />
-        </label>
-        <label class="ctrl-toggle">
-          <span>Perspective Lane Corridor Guides</span>
-          <input id="chkShowCorridor" type="checkbox" />
-        </label>
-        <label class="ctrl-toggle">
-          <span>Optical Calibration Rule-of-Thirds Grid</span>
-          <input id="chkShowGrid" type="checkbox" />
-        </label>
-        <label class="ctrl-slider">
-          <span class="ctrl-label">Horizon Pitch Line Y</span>
-          <span id="valHorizonY" class="ctrl-val">0.46</span>
-          <input id="rngHorizonY" type="range" min="0.15" max="0.85" step="0.01" />
-        </label>
-        <label class="ctrl-slider">
-          <span class="ctrl-label">Lane Corridor Spread</span>
-          <span id="valLaneSpread" class="ctrl-val">0.68</span>
-          <input id="rngLaneSpread" type="range" min="0.25" max="1.0" step="0.01" />
-        </label>
-        <label class="ctrl-slider">
-          <span class="ctrl-label">OLED Cabin Brightness Cap</span>
-          <span id="valOledDim" class="ctrl-val">100%</span>
-          <input id="rngOledDim" type="range" min="0.25" max="1.0" step="0.05" />
-        </label>
-      </section>
-    </div>
-
-    <!-- Tab 3: Custom Preset Profiles, JSON Import/Export & Shareable URL -->
-    <div id="tab-presets" class="insp-panel hidden">
-      <section class="sys-block">
-        <h3>SAVE CUSTOM PROFILE</h3>
-        <div class="inline-form">
-          <input id="inpPresetName" type="text" maxlength="32" placeholder="Profile name (e.g. Mountain Pass)" aria-label="Custom preset name" />
-          <button id="bSavePreset" type="button">SAVE</button>
-        </div>
-      </section>
-
-      <section class="sys-block">
-        <h3>CUSTOM PROFILES</h3>
-        <div id="customPresetList" class="preset-list"></div>
-      </section>
-
-      <section class="sys-block">
-        <h3>CONFIGURATION PORTABILITY</h3>
-        <div class="btn-grid-2">
-          <button id="bExportJson" type="button">EXPORT JSON</button>
-          <button id="bImportJson" type="button">IMPORT JSON</button>
-          <button id="bCopyUrl" type="button">COPY SHARE LINK</button>
-          <button id="bFactoryReset" type="button">FACTORY RESET</button>
-        </div>
-      </section>
-    </div>
-
-    <!-- Tab 4: Live Camera Hardware, Video/Photo Testbench & Synthetic Fog Simulator -->
-    <div id="tab-source" class="insp-panel hidden">
-      <section class="sys-block">
-        <h3>INPUT FEED</h3>
-        <div class="btn-grid-2">
-          <button id="bSrcCamera" type="button">LIVE CAMERA</button>
-          <button id="bSrcSynthetic" type="button">FOG SIMULATOR</button>
-          <button id="bSrcPhoto" type="button">LOAD PHOTO</button>
-          <button id="bSrcVideo" type="button">LOAD VIDEO</button>
-        </div>
-      </section>
-
-      <section class="sys-block">
-        <h3>CAMERA HARDWARE</h3>
-        <label class="ctrl-row">
-          <span class="ctrl-label">Optical Sensor / Lens</span>
-          <select id="selCameraDevice">
-            <option value="">Default Environment Camera</option>
-          </select>
-        </label>
-        <label class="ctrl-slider hidden" id="hwZoomWrap">
-          <span class="ctrl-label">Hardware Lens Zoom</span>
-          <span id="valHwZoom" class="ctrl-val">1.0x</span>
-          <input id="rngHwZoom" type="range" min="1" max="5" step="0.1" value="1" />
-        </label>
-      </section>
-
-      <section class="sys-block">
-        <h3>SYNTHETIC TESTBENCH SCENE</h3>
-        <label class="ctrl-row">
-          <span class="ctrl-label">Procedural Weather Profile</span>
-          <select id="selSynthMode">
-            <option value="highway-fog">Dense Highway Fog &amp; Traffic</option>
-            <option value="night-glare">Night Rain &amp; Oncoming High-Beams</option>
-            <option value="whiteout-curves">Mountain Whiteout S-Curves</option>
-          </select>
-        </label>
-      </section>
-    </div>
-  </aside>
-
-  <!-- Launch / Onboarding Console -->
+  <!-- Clean Launch Screen floating over Live 3D Foggy Highway -->
   <section id="startScreen" class="launch-screen" aria-labelledby="launchTitle">
-    <div class="launch-frame">
-      <div class="launch-topbar">
-        <span class="mono">SYS // SIGHTLINE v1.0</span>
-        <span class="mono">100% ON-DEVICE WEBGL</span>
+    <div class="launch-card">
+      <div class="launch-meta">
+        <span>Sightline</span>
+        <span>Private · Runs on your device</span>
       </div>
 
-      <div class="launch-hero">
-        <p class="eyebrow">ATMOSPHERIC DEHAZING &amp; ROAD-GEOMETRY INSTRUMENT</p>
-        <h1 id="launchTitle">SIGHTLINE</h1>
-        <p class="lead">
-          Real-time Dark Channel Prior scattering removal, motion-gated temporal denoising, headlight glare clamping, and multi-operator lane-geometry recovery. Zero cloud uploads. Zero telemetry.
-        </p>
+      <h1 id="launchTitle">See clearer in fog.</h1>
+      <p class="launch-lead">
+        Uses your camera to clear haze, soften oncoming headlights, and bring out lane lines in real time. Nothing ever leaves your device.
+      </p>
+
+      <div class="launch-cta-row">
+        <button id="bStartCamera" type="button" class="btn-hero-primary">
+          <svg class="ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6">
+            <rect x="2.5" y="5" width="15" height="11" rx="2"/>
+            <circle cx="10" cy="10.5" r="2.8"/>
+            <path d="M7 5l1.2-2h3.6L13 5"/>
+          </svg>
+          <span>Start Camera</span>
+        </button>
+        <button id="bStartSynth" type="button" class="btn-hero-secondary">
+          <svg class="ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6">
+            <path d="M5 17L8.5 3M15 17L11.5 3M10 17v-3M10 11V8M10 5V3" stroke-linecap="round"/>
+          </svg>
+          <span>Try 3D Fog Road</span>
+        </button>
       </div>
 
-      <div class="safety-plate" role="note">
-        <div class="safety-tag">OPERATIONAL NOTICE</div>
-        <p>
-          Designed strictly for a co-driver or fixed dashboard/windshield HUD cradle. Never hold or adjust this instrument while operating a vehicle, and never substitute optical enhancement for fog lamps, reduced speed, or safe following headway.
-        </p>
-      </div>
-
-      <div class="launch-actions">
-        <button id="bStartCamera" type="button" class="btn-primary">INITIALIZE CAMERA</button>
-        <div class="launch-secondary">
-          <button id="bStartSynth" type="button">RUN FOG SIMULATOR</button>
-          <button id="bStartPhoto" type="button">LOAD PHOTO</button>
-          <button id="bStartVideo" type="button">LOAD DASHCAM VIDEO</button>
-        </div>
+      <div class="launch-media-row">
+        <button id="bStartPhoto" type="button" class="btn-link">Test with a photo</button>
+        <span class="dot-sep">·</span>
+        <button id="bStartVideo" type="button" class="btn-link">Test with a video</button>
       </div>
 
       <div id="launchErr" class="launch-err hidden" role="alert"></div>
 
+      <p class="launch-safety">
+        For passengers or a fixed dash mount. This only clears what your camera can see — always use fog lights, drive slowly, and keep safe distance.
+      </p>
+
       <footer class="launch-footer">
-        <span>42 OPTICAL PARAMETERS · 7 DIAGNOSTIC VIEWS · OFFLINE PWA</span>
-        <span>BY <a href="https://kaushikieee.dev" target="_blank" rel="noopener noreferrer">KAUSHIK</a></span>
+        <span>Works offline · Pure black &amp; white</span>
+        <span>Made by <a href="https://kaushikieee.dev" target="_blank" rel="noopener noreferrer">Kaushik</a></span>
       </footer>
     </div>
   </section>
 
-  <!-- Keyboard Shortcuts & Architecture Modal -->
+  <!-- Keyboard Shortcuts Modal -->
   <div id="helpModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
-    <div class="modal-box">
+    <div class="modal-card">
       <div class="modal-head">
-        <h2 id="helpTitle">KEYBOARD SHORTCUTS &amp; CONTROLS</h2>
-        <button id="bCloseHelp" type="button" aria-label="Close shortcuts dialog">✕</button>
+        <h2 id="helpTitle">Keyboard Shortcuts</h2>
+        <button id="bCloseHelp" type="button" class="icon-btn" aria-label="Close shortcuts">
+          <svg class="ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+            <path d="M4 4l8 8M12 4l-8 8" stroke-linecap="round"/>
+          </svg>
+        </button>
       </div>
-      <div class="shortcut-grid">
-        <div><kbd>1</kbd>–<kbd>9</kbd><span>Select built-in optical presets</span></div>
-        <div><kbd>C</kbd><span>Cycle 7 diagnostic &amp; split view modes</span></div>
-        <div><kbd>T</kbd><span>Toggle 42-parameter optical inspector</span></div>
-        <div><kbd>H</kbd><span>Toggle radiometric HUD &amp; reticle</span></div>
-        <div><kbd>M</kbd><span>Toggle windshield HUD mirror reflection</span></div>
-        <div><kbd>S</kbd><span>Capture processed PNG snapshot</span></div>
-        <div><kbd>R</kbd><span>Start / stop WebM clip recording</span></div>
-        <div><kbd>F</kbd><span>Toggle fullscreen display</span></div>
-        <div><kbd>SPACE</kbd><span>Hold to peek unprocessed raw sensor feed</span></div>
-        <div><kbd>ESC</kbd><span>Close modal or inspector drawer</span></div>
+      <div class="shortcut-list">
+        <div><span>Switch presets</span><kbd>1 – 9</kbd></div>
+        <div><span>Cycle screen view</span><kbd>C</kbd></div>
+        <div><span>Show / hide sidecar</span><kbd>T</kbd></div>
+        <div><span>Open 3D Road controls</span><kbd>G</kbd></div>
+        <div><span>Flip for windshield</span><kbd>M</kbd></div>
+        <div><span>Save photo</span><kbd>S</kbd></div>
+        <div><span>Record video clip</span><kbd>R</kbd></div>
+        <div><span>Fullscreen</span><kbd>F</kbd></div>
+        <div><span>Hold to see original</span><kbd>Space</kbd></div>
       </div>
-      <p class="modal-foot">
-        Tap empty viewport canvas to hide/show controls. Drag the divider line in Split views to compare raw vs enhanced sightlines.
+      <p class="modal-note">
+        Tap the road view to hide or show the sidecar. In Before / After view, drag the white line to compare.
       </p>
     </div>
   </div>

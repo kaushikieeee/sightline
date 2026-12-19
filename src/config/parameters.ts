@@ -1,6 +1,6 @@
 /**
- * @fileoverview Declarative registry of all 42 optical parameters across 8 processing groups,
- * along with validation, clamping, and formatting utilities.
+ * @fileoverview Declarative registry of all 42 optical parameters across 8 clear groups
+ * with straightforward everyday labels, descriptions, validation, and formatting utilities.
  * @author Kaushik S <https://kaushikieee.dev>
  */
 
@@ -12,66 +12,76 @@ import type {
   ParamKey,
 } from '../types/pipeline';
 
-/** Ordered list of parameter groups displayed in the tuning drawer. */
+/** The 6 everyday primary sliders surfaced right at the top of the Sidecar for effortless tuning. */
+export const QUICK_PARAM_KEYS: ReadonlyArray<ParamKey> = [
+  'omega',
+  'cgain',
+  'expo',
+  'glareSuppress',
+  'edge',
+  'zoom',
+];
+
+/** Ordered list of parameter groups displayed in the Sidecar's Advanced section. */
 export const PARAM_GROUPS: ReadonlyArray<ParamGroupDescriptor> = [
   {
     key: 'dehaze',
     code: '01',
-    title: 'Atmospheric Dehazing',
-    subtitle: 'Dark Channel Prior scattering & veil transmission recovery',
+    title: 'Fog Clearing',
+    subtitle: 'Cut through mist and haze to reveal distant road detail',
   },
   {
     key: 'contrast',
     code: '02',
-    title: 'Local Contrast & Clarity',
-    subtitle: 'Deviation-normalized local gain & micro-texture unsharp mask',
+    title: 'Detail & Sharpness',
+    subtitle: 'Bring out faint textures, curbs, and highway signs',
   },
   {
     key: 'tone',
     code: '03',
-    title: 'Radiometry & Tone Curve',
-    subtitle: 'Exposure, gamma, sigmoidal S-curve & dynamic range anchors',
+    title: 'Brightness & Shadows',
+    subtitle: 'Balance dark asphalt, bright sky, and overall exposure',
   },
   {
     key: 'glare',
     code: '04',
-    title: 'Glare & Lens Control',
-    subtitle: 'Oncoming headlight bloom compression & peripheral vignette',
+    title: 'Headlight Glare',
+    subtitle: 'Tone down oncoming high-beams and bright reflections',
   },
   {
     key: 'denoise',
     code: '05',
-    title: 'Temporal & Spatial NR',
-    subtitle: 'Motion-gated frame accumulation, bilateral smoothing & dither',
+    title: 'Grain & Smoothness',
+    subtitle: 'Clean up low-light camera noise without blurry trails',
   },
   {
     key: 'edges',
     code: '06',
-    title: 'Road Geometry & Edges',
-    subtitle: 'Scharr/Sobel/DoG gradient operators & horizon corridor masking',
+    title: 'Lane & Edge Highlight',
+    subtitle: 'Outline lane markings, road edges, and vehicles ahead',
   },
   {
     key: 'abstraction',
     code: '07',
-    title: 'Structural Abstraction',
-    subtitle: 'Structure-tensor bilateral flow, ETF contours & quantization',
+    title: 'Outline Sketch Style',
+    subtitle: 'Simplify the road into bold outlines and clean shaded zones',
   },
   {
     key: 'optics',
     code: '08',
-    title: 'Optics & Output Matrix',
-    subtitle: 'Monochrome purity, photometric polarity & digital zoom/pan',
+    title: 'Color, Zoom & Framing',
+    subtitle: 'Black & white mode, inverted view, and digital zoom',
   },
 ];
 
-/** Complete registry of all 42 tunable optical parameters. */
+/** Complete registry of all 42 tunable controls written in straightforward language. */
 export const PARAM_DESCRIPTORS: ReadonlyArray<ParamDescriptor> = [
-  // --- 01: Atmospheric Dehazing ---
+  // --- 01: Fog Clearing ---
   {
     key: 'omega',
-    label: 'Haze Removal (ω)',
+    label: 'Fog Clearing',
     group: 'dehaze',
-    description: 'Fraction of atmospheric veil removed via Dark Channel Prior (Koschmieder model).',
+    description: 'How strongly haze and fog are stripped away from the image.',
     min: 0,
     max: 1,
     step: 0.01,
@@ -81,9 +91,9 @@ export const PARAM_DESCRIPTORS: ReadonlyArray<ParamDescriptor> = [
   },
   {
     key: 'tFloor',
-    label: 'Transmission Floor (t₀)',
+    label: 'Deep Fog Limit',
     group: 'dehaze',
-    description: 'Lower bound on medium transmission t(x) to prevent noise amplification at infinity.',
+    description: 'Keeps very distant, thick fog from turning grainy when pushed hard.',
     min: 0.05,
     max: 0.6,
     step: 0.01,
@@ -93,9 +103,9 @@ export const PARAM_DESCRIPTORS: ReadonlyArray<ParamDescriptor> = [
   },
   {
     key: 'patchPasses',
-    label: 'Spatial Patch Scale',
+    label: 'Fog Blend Smoothness',
     group: 'dehaze',
-    description: 'Gaussian smoothing iterations on the 1/8-res dark channel and local mean maps.',
+    description: 'Higher values reduce halos around poles and silhouettes.',
     min: 1,
     max: 5,
     step: 1,
@@ -105,9 +115,9 @@ export const PARAM_DESCRIPTORS: ReadonlyArray<ParamDescriptor> = [
   },
   {
     key: 'autoAirlight',
-    label: 'Auto Airlight Tracking',
+    label: 'Auto Fog Brightness',
     group: 'dehaze',
-    description: 'Continuously estimate atmospheric veil luminance A from frame histogram.',
+    description: 'Automatically measures how bright the fog is every few frames.',
     min: 0,
     max: 1,
     step: 1,
@@ -117,9 +127,9 @@ export const PARAM_DESCRIPTORS: ReadonlyArray<ParamDescriptor> = [
   },
   {
     key: 'manualAirlight',
-    label: 'Manual Airlight (A)',
+    label: 'Manual Fog Brightness',
     group: 'dehaze',
-    description: 'Fixed atmospheric veil luminance used when Auto Airlight Tracking is disabled.',
+    description: 'Set fog brightness yourself when Auto Fog Brightness is off.',
     min: 0.15,
     max: 1,
     step: 0.01,
@@ -129,9 +139,9 @@ export const PARAM_DESCRIPTORS: ReadonlyArray<ParamDescriptor> = [
   },
   {
     key: 'airlightPct',
-    label: 'Airlight Quantile',
+    label: 'Bright Sky Sensitivity',
     group: 'dehaze',
-    description: 'Luminance histogram percentile sampled to estimate peak fog veil brightness.',
+    description: 'How brightly the sky must glow before it sets the fog level.',
     min: 0.9,
     max: 0.999,
     step: 0.001,
@@ -141,41 +151,41 @@ export const PARAM_DESCRIPTORS: ReadonlyArray<ParamDescriptor> = [
   },
   {
     key: 'airlightRoi',
-    label: 'Airlight Sampling ROI',
+    label: 'Fog Measurement Area',
     group: 'dehaze',
-    description: 'Spatial zone sampled for airlight to exclude lower headlight beams or interior dash.',
+    description: 'Where on screen to measure fog so oncoming headlights do not throw it off.',
     min: 0,
     max: 3,
     step: 1,
     defaultValue: 1,
     control: 'select',
     options: [
-      { value: 0, label: 'Full Frame' },
-      { value: 1, label: 'Upper Horizon (Top 50%)' },
-      { value: 2, label: 'Horizon Band (Mid 30–70%)' },
-      { value: 3, label: 'Center Corridor' },
+      { value: 0, label: 'Whole Screen' },
+      { value: 1, label: 'Upper Sky (Recommended)' },
+      { value: 2, label: 'Middle Horizon Band' },
+      { value: 3, label: 'Center Road Only' },
     ],
   },
 
-  // --- 02: Local Contrast & Clarity ---
+  // --- 02: Detail & Sharpness ---
   {
     key: 'cgain',
-    label: 'Max Local Contrast Gain',
+    label: 'Detail Boost',
     group: 'contrast',
-    description: 'Maximum adaptive local contrast amplification inversely scaled by local deviation.',
+    description: 'Amplifies faint contrast hidden inside flat white fog.',
     min: 1,
     max: 12,
     step: 0.1,
     defaultValue: 5.2,
     control: 'slider',
-    unit: 'x',
+    unit: '×',
     precision: 1,
   },
   {
     key: 'flat',
-    label: 'Luminance Equalization',
+    label: 'Even Out Lighting',
     group: 'contrast',
-    description: 'Blends local mean brightness toward the target midtone anchor.',
+    description: 'Balances dark road shoulders and bright misty sky together.',
     min: 0,
     max: 1,
     step: 0.01,
@@ -185,9 +195,9 @@ export const PARAM_DESCRIPTORS: ReadonlyArray<ParamDescriptor> = [
   },
   {
     key: 'midtone',
-    label: 'Target Midtone Anchor',
+    label: 'Target Mid Brightness',
     group: 'contrast',
-    description: 'Reference luminance value targeted by local brightness equalization.',
+    description: 'Sets the middle brightness level that dark and light areas move toward.',
     min: 0.2,
     max: 0.7,
     step: 0.01,
@@ -197,9 +207,9 @@ export const PARAM_DESCRIPTORS: ReadonlyArray<ParamDescriptor> = [
   },
   {
     key: 'sharpen',
-    label: 'Micro-Clarity Sharpen',
+    label: 'Sharpness',
     group: 'contrast',
-    description: 'Unsharp mask detail reinforcement for distant signs, curbs, and pavement markings.',
+    description: 'Makes road paint, curbs, and signs crisper.',
     min: 0,
     max: 2,
     step: 0.02,
@@ -209,37 +219,37 @@ export const PARAM_DESCRIPTORS: ReadonlyArray<ParamDescriptor> = [
   },
   {
     key: 'sharpenRadius',
-    label: 'Sharpen Kernel Spread',
+    label: 'Sharpen Size',
     group: 'contrast',
-    description: 'Texel sampling radius of the high-frequency detail extractor.',
+    description: 'Controls whether sharpening targets tiny textures or wider edges.',
     min: 0.5,
     max: 3,
     step: 0.05,
     defaultValue: 1.25,
     control: 'slider',
-    unit: 'px',
+    unit: ' px',
     precision: 2,
   },
 
-  // --- 03: Radiometry & Tone Curve ---
+  // --- 03: Brightness & Shadows ---
   {
     key: 'expo',
-    label: 'Radiometric Exposure',
+    label: 'Brightness',
     group: 'tone',
-    description: 'Linear pre-curve exposure multiplier.',
+    description: 'Raises or lowers overall image brightness.',
     min: 0.3,
     max: 3.5,
     step: 0.01,
     defaultValue: 1.2,
     control: 'slider',
-    unit: 'x',
+    unit: '×',
     precision: 2,
   },
   {
     key: 'gam',
-    label: 'Gamma Exponent (γ)',
+    label: 'Midtone Weight',
     group: 'tone',
-    description: 'Power-law tone response (< 1.0 lifts dark shadows; > 1.0 deepens midtones).',
+    description: 'Lower values brighten dark roads; higher values deepen shadows.',
     min: 0.35,
     max: 2.2,
     step: 0.01,
@@ -249,9 +259,9 @@ export const PARAM_DESCRIPTORS: ReadonlyArray<ParamDescriptor> = [
   },
   {
     key: 'scurve',
-    label: 'Sigmoidal S-Curve',
+    label: 'Contrast Punch',
     group: 'tone',
-    description: 'Global contrast S-curve separating dark road asphalt from bright lane paint.',
+    description: 'Separates dark pavement more clearly from bright lane markings.',
     min: 0,
     max: 1,
     step: 0.01,
@@ -261,9 +271,9 @@ export const PARAM_DESCRIPTORS: ReadonlyArray<ParamDescriptor> = [
   },
   {
     key: 'shadows',
-    label: 'Shadow Recovery',
+    label: 'Lift Shadows',
     group: 'tone',
-    description: 'Lifts (+) or crushes (-) low-luminance shadow regions.',
+    description: 'Brightens (+) or darkens (−) deep shadow areas.',
     min: -1,
     max: 1,
     step: 0.02,
@@ -273,9 +283,9 @@ export const PARAM_DESCRIPTORS: ReadonlyArray<ParamDescriptor> = [
   },
   {
     key: 'highlights',
-    label: 'Highlight Roll-Off',
+    label: 'Soften Bright Areas',
     group: 'tone',
-    description: 'Recovers (-) or boosts (+) upper-luminance highlights.',
+    description: 'Tones down (−) or boosts (+) the brightest spots on screen.',
     min: -1,
     max: 1,
     step: 0.02,
@@ -285,9 +295,9 @@ export const PARAM_DESCRIPTORS: ReadonlyArray<ParamDescriptor> = [
   },
   {
     key: 'blackPoint',
-    label: 'Black Point Floor',
+    label: 'Darken Blacks',
     group: 'tone',
-    description: 'Clips residual low-end gray veil below this level to pure black.',
+    description: 'Turns leftover washed-out gray into true crisp black.',
     min: 0,
     max: 0.3,
     step: 0.005,
@@ -297,9 +307,9 @@ export const PARAM_DESCRIPTORS: ReadonlyArray<ParamDescriptor> = [
   },
   {
     key: 'whitePoint',
-    label: 'White Point Ceiling',
+    label: 'Brighten Whites',
     group: 'tone',
-    description: 'Normalizes peak output white point.',
+    description: 'Sets the top white limit for bright road markings.',
     min: 0.7,
     max: 1,
     step: 0.005,
@@ -308,12 +318,12 @@ export const PARAM_DESCRIPTORS: ReadonlyArray<ParamDescriptor> = [
     precision: 3,
   },
 
-  // --- 04: Glare & Lens Control ---
+  // --- 04: Headlight Glare ---
   {
     key: 'glareSuppress',
-    label: 'Headlight Glare Clamp',
+    label: 'Headlight Glare Cut',
     group: 'glare',
-    description: 'Soft-knees localized oncoming headlight blooms prior to contrast gain.',
+    description: 'Softens blinding oncoming headlights and bright wet reflections.',
     min: 0,
     max: 1,
     step: 0.01,
@@ -323,9 +333,9 @@ export const PARAM_DESCRIPTORS: ReadonlyArray<ParamDescriptor> = [
   },
   {
     key: 'glareThreshold',
-    label: 'Glare Knee Threshold',
+    label: 'Glare Cutoff Level',
     group: 'glare',
-    description: 'Luminance knee above which specular blooms are compressed.',
+    description: 'How bright a light must be before glare reduction kicks in.',
     min: 0.5,
     max: 0.98,
     step: 0.01,
@@ -335,9 +345,9 @@ export const PARAM_DESCRIPTORS: ReadonlyArray<ParamDescriptor> = [
   },
   {
     key: 'vignette',
-    label: 'Peripheral Vignette',
+    label: 'Edge Darkening',
     group: 'glare',
-    description: 'Negative compensates lens falloff; positive darkens distracting frame edges.',
+    description: 'Negative brightens dark corners; positive subtly dims distracting outer edges.',
     min: -1,
     max: 1,
     step: 0.02,
@@ -346,12 +356,12 @@ export const PARAM_DESCRIPTORS: ReadonlyArray<ParamDescriptor> = [
     precision: 2,
   },
 
-  // --- 05: Temporal & Spatial NR ---
+  // --- 05: Grain & Smoothness ---
   {
     key: 'nr',
-    label: 'Temporal Accumulation',
+    label: 'Smooth Flicker',
     group: 'denoise',
-    description: 'Frame-to-frame exponential smoothing weight to suppress sensor shot noise.',
+    description: 'Blends frames smoothly over time to quiet down noisy night cameras.',
     min: 0,
     max: 0.95,
     step: 0.01,
@@ -361,9 +371,9 @@ export const PARAM_DESCRIPTORS: ReadonlyArray<ParamDescriptor> = [
   },
   {
     key: 'motionGate',
-    label: 'Motion Ghost Rejection',
+    label: 'Stop Ghost Trails',
     group: 'denoise',
-    description: 'Rejects temporal history on moving vehicles/lanes to eliminate motion trails.',
+    description: 'Keeps moving cars and passing lines sharp while smoothing still areas.',
     min: 0,
     max: 1,
     step: 0.01,
@@ -373,9 +383,9 @@ export const PARAM_DESCRIPTORS: ReadonlyArray<ParamDescriptor> = [
   },
   {
     key: 'dn',
-    label: 'Spatial Bilateral NR',
+    label: 'Smooth Camera Grain',
     group: 'denoise',
-    description: 'Edge-preserving 9-tap spatial noise filter.',
+    description: 'Softens speckled noise while keeping road lines sharp.',
     min: 0,
     max: 1,
     step: 0.01,
@@ -385,9 +395,9 @@ export const PARAM_DESCRIPTORS: ReadonlyArray<ParamDescriptor> = [
   },
   {
     key: 'dither',
-    label: 'Anti-Banding Dither',
+    label: 'Smooth Fog Gradients',
     group: 'denoise',
-    description: 'Interleaved gradient noise dithering to prevent 8-bit sky/fog contour steps.',
+    description: 'Removes stepped bands in thick gray fog.',
     min: 0,
     max: 1,
     step: 0.05,
@@ -396,12 +406,12 @@ export const PARAM_DESCRIPTORS: ReadonlyArray<ParamDescriptor> = [
     precision: 2,
   },
 
-  // --- 06: Road Geometry & Edges ---
+  // --- 06: Lane & Edge Highlight ---
   {
     key: 'edge',
-    label: 'Edge / Lane Reinforcement',
+    label: 'Lane & Edge Highlight',
     group: 'edges',
-    description: 'Overlay intensity of detected lane markings, road shoulders, and vehicle contours.',
+    description: 'Traces road lines, guardrails, and car outlines so they stand out.',
     min: 0,
     max: 1,
     step: 0.01,
@@ -411,25 +421,25 @@ export const PARAM_DESCRIPTORS: ReadonlyArray<ParamDescriptor> = [
   },
   {
     key: 'edgeOp',
-    label: 'Gradient Operator',
+    label: 'Detection Style',
     group: 'edges',
-    description: 'Kernel used for structural feature extraction.',
+    description: 'Choose general road outlines or focus specifically on painted lane stripes.',
     min: 0,
     max: 2,
     step: 1,
     defaultValue: 0,
     control: 'select',
     options: [
-      { value: 0, label: 'Scharr (Rotational)' },
-      { value: 1, label: 'Sobel (3×3 Classic)' },
-      { value: 2, label: 'Symmetric Lane-Ridge' },
+      { value: 0, label: 'Balanced Road Edges' },
+      { value: 1, label: 'Classic Sharp Edges' },
+      { value: 2, label: 'Painted Lane Stripes' },
     ],
   },
   {
     key: 'edgeThresh',
-    label: 'Edge Noise Gate',
+    label: 'Ignore Faint Noise',
     group: 'edges',
-    description: 'Minimum gradient magnitude threshold before highlighting.',
+    description: 'Higher values highlight only the strongest road lines and shapes.',
     min: 0.02,
     max: 0.5,
     step: 0.01,
@@ -439,38 +449,38 @@ export const PARAM_DESCRIPTORS: ReadonlyArray<ParamDescriptor> = [
   },
   {
     key: 'edgeRadius',
-    label: 'Operator Sample Stride',
+    label: 'Line Thickness',
     group: 'edges',
-    description: 'Texel offset multiplier for fine vs coarse boundary detection.',
+    description: 'Widens or narrows the highlighted outlines.',
     min: 0.75,
     max: 3,
     step: 0.05,
     defaultValue: 1.4,
     control: 'slider',
-    unit: 'px',
+    unit: ' px',
     precision: 2,
   },
   {
     key: 'edgeStyle',
-    label: 'Monochrome Edge Polarity',
+    label: 'Highlight Shade',
     group: 'edges',
-    description: 'Pure white vector lines, auto-inverting high-contrast lines, or dark technical ink.',
+    description: 'Draw highlighted road lines in white, black, or auto-contrasting.',
     min: 0,
     max: 2,
     step: 1,
     defaultValue: 0,
     control: 'select',
     options: [
-      { value: 0, label: 'Pure White (#FFFFFF)' },
-      { value: 1, label: 'Auto-Invert Contrast' },
-      { value: 2, label: 'Dark Ink (#000000)' },
+      { value: 0, label: 'Bright White' },
+      { value: 1, label: 'Auto Contrast' },
+      { value: 2, label: 'Solid Black' },
     ],
   },
   {
     key: 'horizonCut',
-    label: 'Sky / Horizon Mask',
+    label: 'Ignore Sky Above',
     group: 'edges',
-    description: 'Suppresses upper-frame tree/sky edge clutter above the horizon line.',
+    description: 'Prevents treetops and clouds from lighting up as road edges.',
     min: 0,
     max: 0.85,
     step: 0.01,
@@ -480,9 +490,9 @@ export const PARAM_DESCRIPTORS: ReadonlyArray<ParamDescriptor> = [
   },
   {
     key: 'corridorFocus',
-    label: 'Lane Trapezoid Mask',
+    label: 'Focus on Road Ahead',
     group: 'edges',
-    description: 'Focuses edge reinforcement inside the forward road perspective corridor.',
+    description: 'Concentrates lane highlighting inside the driving path in front of you.',
     min: 0,
     max: 1,
     step: 0.01,
@@ -491,12 +501,12 @@ export const PARAM_DESCRIPTORS: ReadonlyArray<ParamDescriptor> = [
     precision: 2,
   },
 
-  // --- 07: Structural Abstraction ---
+  // --- 07: Outline Sketch Style ---
   {
     key: 'toon',
-    label: 'Structural Abstraction Pass',
+    label: 'Outline Sketch Mode',
     group: 'abstraction',
-    description: 'Enables multi-pass structure-tensor bilateral flow + ETF contour integration.',
+    description: 'Turns messy fog textures into clean shaded shapes with bold lane lines.',
     min: 0,
     max: 1,
     step: 1,
@@ -506,9 +516,9 @@ export const PARAM_DESCRIPTORS: ReadonlyArray<ParamDescriptor> = [
   },
   {
     key: 'levels',
-    label: 'Quantization Tone Bands',
+    label: 'Shade Steps',
     group: 'abstraction',
-    description: 'Number of discrete luminance steps in Structural Abstraction mode.',
+    description: 'Number of distinct gray steps in Outline Sketch Mode.',
     min: 2,
     max: 16,
     step: 1,
@@ -518,9 +528,9 @@ export const PARAM_DESCRIPTORS: ReadonlyArray<ParamDescriptor> = [
   },
   {
     key: 'ink',
-    label: 'ETF Contour Ink Weight',
+    label: 'Outline Darkness',
     group: 'abstraction',
-    description: 'Strength of Edge-Tangent-Flow integrated structural ink outlines.',
+    description: 'How bold the dark sketched outlines appear.',
     min: 0,
     max: 1,
     step: 0.01,
@@ -530,9 +540,9 @@ export const PARAM_DESCRIPTORS: ReadonlyArray<ParamDescriptor> = [
   },
   {
     key: 'abst',
-    label: 'Anisotropic Flow Smooth',
+    label: 'Surface Simplification',
     group: 'abstraction',
-    description: 'Orientation-aligned bilateral smoothing along local edge eigenvectors.',
+    description: 'Smooths out noisy asphalt while keeping straight lines crisp.',
     min: 0,
     max: 1,
     step: 0.01,
@@ -541,12 +551,12 @@ export const PARAM_DESCRIPTORS: ReadonlyArray<ParamDescriptor> = [
     precision: 2,
   },
 
-  // --- 08: Optics & Output Matrix ---
+  // --- 08: Color, Zoom & Framing ---
   {
     key: 'mono',
-    label: 'Monochrome Purity',
+    label: 'Black & White',
     group: 'optics',
-    description: '1.00 outputs pure high-acuity monochrome B&W; lower values retain scene chroma.',
+    description: 'Full black & white maximizes clarity; lower it to keep taillight color.',
     min: 0,
     max: 1,
     step: 0.01,
@@ -556,9 +566,9 @@ export const PARAM_DESCRIPTORS: ReadonlyArray<ParamDescriptor> = [
   },
   {
     key: 'invert',
-    label: 'Photometric Negative',
+    label: 'Invert Light & Dark',
     group: 'optics',
-    description: 'Inverts luminance polarity (dark road markings on white ground).',
+    description: 'Flips image polarity so dark shapes pop on a white background.',
     min: 0,
     max: 1,
     step: 1,
@@ -568,22 +578,22 @@ export const PARAM_DESCRIPTORS: ReadonlyArray<ParamDescriptor> = [
   },
   {
     key: 'zoom',
-    label: 'Digital Optical Zoom',
+    label: 'Zoom',
     group: 'optics',
-    description: 'Magnifies distant sightlines up to 4.0×.',
+    description: 'Zoom in closer on distant lanes and traffic ahead.',
     min: 1,
     max: 4,
     step: 0.05,
     defaultValue: 1,
     control: 'slider',
-    unit: 'x',
+    unit: '×',
     precision: 2,
   },
   {
     key: 'panX',
-    label: 'Optical Pan X',
+    label: 'Shift Left / Right',
     group: 'optics',
-    description: 'Horizontal viewport center shift when zoomed.',
+    description: 'Move the view horizontally when zoomed in.',
     min: -1,
     max: 1,
     step: 0.02,
@@ -593,9 +603,9 @@ export const PARAM_DESCRIPTORS: ReadonlyArray<ParamDescriptor> = [
   },
   {
     key: 'panY',
-    label: 'Optical Pan Y',
+    label: 'Shift Up / Down',
     group: 'optics',
-    description: 'Vertical viewport center shift when zoomed.',
+    description: 'Move the view vertically when zoomed in.',
     min: -1,
     max: 1,
     step: 0.02,
@@ -605,7 +615,6 @@ export const PARAM_DESCRIPTORS: ReadonlyArray<ParamDescriptor> = [
   },
 ];
 
-/** Fast O(1) lookup table from ParamKey to ParamDescriptor. */
 export const PARAM_MAP: Readonly<Record<ParamKey, ParamDescriptor>> = PARAM_DESCRIPTORS.reduce(
   (acc, desc) => {
     acc[desc.key] = desc;
@@ -614,11 +623,6 @@ export const PARAM_MAP: Readonly<Record<ParamKey, ParamDescriptor>> = PARAM_DESC
   {} as Record<ParamKey, ParamDescriptor>
 );
 
-/**
- * Creates a fresh `OpticalParams` object populated with factory defaults.
- *
- * @returns {OpticalParams} Default parameter set.
- */
 export function createDefaultParams(): OpticalParams {
   const out = {} as OpticalParams;
   for (const desc of PARAM_DESCRIPTORS) {
@@ -627,13 +631,6 @@ export function createDefaultParams(): OpticalParams {
   return out;
 }
 
-/**
- * Clamps and sanitizes a partial parameter record against descriptor bounds.
- *
- * @param {Partial<Record<string, unknown>>} raw - Untrusted parameter object (from storage or URL).
- * @param {OpticalParams} [fallback] - Base fallback values for omitted keys.
- * @returns {OpticalParams} Validated and clamped parameter record.
- */
 export function sanitizeParams(
   raw: Partial<Record<string, unknown>>,
   fallback: OpticalParams = createDefaultParams()
@@ -643,34 +640,22 @@ export function sanitizeParams(
     const candidate = raw[desc.key];
     if (typeof candidate === 'number' && Number.isFinite(candidate)) {
       const clamped = Math.min(desc.max, Math.max(desc.min, candidate));
-      out[desc.key] = desc.control === 'select' || desc.control === 'toggle' || desc.step >= 1
-        ? Math.round(clamped)
-        : clamped;
+      out[desc.key] =
+        desc.control === 'select' || desc.control === 'toggle' || desc.step >= 1
+          ? Math.round(clamped)
+          : clamped;
     }
   }
   return out;
 }
 
-/**
- * Returns descriptors belonging to a specific parameter group.
- *
- * @param {ParamGroupKey} group - Target group identifier.
- * @returns {ParamDescriptor[]} Filtered parameter descriptors.
- */
 export function getParamsByGroup(group: ParamGroupKey): ParamDescriptor[] {
   return PARAM_DESCRIPTORS.filter((d) => d.group === group);
 }
 
-/**
- * Formats a parameter's numeric value for monochrome UI readout.
- *
- * @param {ParamDescriptor} desc - Parameter descriptor.
- * @param {number} value - Current numeric value.
- * @returns {string} Formatted telemetry string.
- */
 export function formatParamValue(desc: ParamDescriptor, value: number): string {
   if (desc.control === 'toggle') {
-    return value >= 0.5 ? 'ON' : 'OFF';
+    return value >= 0.5 ? 'On' : 'Off';
   }
   if (desc.control === 'select' && desc.options) {
     const match = desc.options.find((o) => o.value === Math.round(value));

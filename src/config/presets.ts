@@ -1,13 +1,11 @@
 /**
- * @fileoverview Built-in calibrated monochrome optical presets for road, fog, night glare,
- * structural lane-finding, and photometric diagnostic scenarios.
+ * @fileoverview Built-in presets written in straightforward everyday language.
  * @author Kaushik S <https://kaushikieee.dev>
  */
 
 import type { OpticalParams, OpticalPreset } from '../types/pipeline';
 import { createDefaultParams } from './parameters';
 
-/** Helper to merge partial overrides onto factory defaults. */
 function makePreset(
   id: string,
   shortCode: string,
@@ -28,13 +26,12 @@ function makePreset(
   };
 }
 
-/** Built-in calibrated optical presets (all pure B&W / neutral monochrome by default). */
 export const BUILTIN_PRESETS: ReadonlyArray<OpticalPreset> = [
   makePreset(
     'dense-fog',
-    'DFG',
+    'Fog',
     'Dense Fog',
-    'Aggressive Dark Channel Prior dehazing + local contrast gain in pure monochrome.',
+    'Strong haze clearing and crisp contrast for thick fog.',
     {
       omega: 0.88,
       tFloor: 0.13,
@@ -55,9 +52,9 @@ export const BUILTIN_PRESETS: ReadonlyArray<OpticalPreset> = [
   ),
   makePreset(
     'whiteout',
-    'WHT',
-    'Whiteout Max',
-    'Extreme scattering rejection with black-point anchoring and road-corridor edge lock.',
+    'Max',
+    'Heavy Whiteout',
+    'Maximum visibility boost for near-zero whiteout fog.',
     {
       omega: 0.96,
       tFloor: 0.1,
@@ -83,9 +80,9 @@ export const BUILTIN_PRESETS: ReadonlyArray<OpticalPreset> = [
   ),
   makePreset(
     'lane-lock',
-    'LNE',
-    'Lane Finder',
-    'Symmetric ridge detector + horizon/trapezoid mask isolating painted road markings.',
+    'Lanes',
+    'Lane Lines',
+    'Focuses on painted lane stripes while ignoring sky clutter.',
     {
       omega: 0.88,
       tFloor: 0.14,
@@ -110,9 +107,9 @@ export const BUILTIN_PRESETS: ReadonlyArray<OpticalPreset> = [
   ),
   makePreset(
     'light-mist',
-    'MST',
+    'Mist',
     'Light Mist',
-    'Balanced haze cut and gentle micro-clarity for light morning mist or drizzle.',
+    'Gentle clarity boost for morning haze or light drizzle.',
     {
       omega: 0.58,
       tFloor: 0.2,
@@ -132,9 +129,9 @@ export const BUILTIN_PRESETS: ReadonlyArray<OpticalPreset> = [
   ),
   makePreset(
     'night-glare',
-    'NGT',
+    'Night',
     'Night & Glare',
-    'Low-light shadow lift paired with strong oncoming headlight bloom compression.',
+    'Brightens dark roads while softening blinding oncoming headlights.',
     {
       omega: 0.34,
       tFloor: 0.22,
@@ -157,9 +154,9 @@ export const BUILTIN_PRESETS: ReadonlyArray<OpticalPreset> = [
   ),
   makePreset(
     'structural-ink',
-    'INK',
-    'Structural Ink',
-    'Structure-tensor anisotropic smoothing + Edge-Tangent-Flow contours & stepped tones.',
+    'Sketch',
+    'Clean Outlines',
+    'Simplifies the road into clean shaded zones and crisp outlines.',
     {
       omega: 0.88,
       tFloor: 0.14,
@@ -180,9 +177,9 @@ export const BUILTIN_PRESETS: ReadonlyArray<OpticalPreset> = [
   ),
   makePreset(
     'inverted-plate',
-    'INV',
-    'Negative Plate',
-    'Photometric white-ground negative plate for high-contrast obstacle silhouette spotting.',
+    'Invert',
+    'Inverted View',
+    'White background with dark obstacles for fast shape spotting.',
     {
       omega: 0.86,
       tFloor: 0.14,
@@ -200,9 +197,9 @@ export const BUILTIN_PRESETS: ReadonlyArray<OpticalPreset> = [
   ),
   makePreset(
     'natural-chroma',
-    'NAT',
-    'Chroma Retain',
-    'Dehazed clarity while preserving brake-light and traffic-signal color cues.',
+    'Color',
+    'Keep Colors',
+    'Clears fog while keeping red brake lights and traffic signal colors.',
     {
       omega: 0.82,
       tFloor: 0.15,
@@ -222,9 +219,9 @@ export const BUILTIN_PRESETS: ReadonlyArray<OpticalPreset> = [
   ),
   makePreset(
     'bypass',
-    'RAW',
-    'Sensor Bypass',
-    'Neutral 1:1 unity pass with all optical stages neutralized.',
+    'Off',
+    'Original',
+    'No enhancement — shows the unaltered camera picture.',
     {
       omega: 0,
       tFloor: 0.2,
@@ -254,13 +251,6 @@ export const BUILTIN_PRESETS: ReadonlyArray<OpticalPreset> = [
   ),
 ];
 
-/**
- * Looks up a preset by ID across built-in and user-saved presets.
- *
- * @param {string} id - Preset identifier.
- * @param {ReadonlyArray<OpticalPreset>} [customPresets=[]] - Optional custom presets.
- * @returns {OpticalPreset | undefined} Matching preset if found.
- */
 export function findPresetById(
   id: string,
   customPresets: ReadonlyArray<OpticalPreset> = []
