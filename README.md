@@ -11,9 +11,9 @@
 
 ## 1. Theme
 
-**Primary theme:** `[Confirm against the hackathon's three themes, e.g. "Safer speeds on rural roads and highways"]`
+**Primary theme:** Safer Speeds on Rural Roads and Highways
 
-Sightline's Safe Speed Co-Pilot is the core of the submission. VRU Shield and Crash SOS are supporting modules that cover the same road user at two other moments: before a collision (protecting riders and pedestrians) and after one (emergency response).
+Sightline's Safe Speed Co-Pilot is the core of the submission. VRU Shield and Crash SOS are supporting modules that touch the hackathon's other two themes: *Protecting Two-Wheeler Riders and Pedestrians* (before a collision) and *Emergency Care that Saves Crash Victims* (after one).
 
 ## 2. Problem definition
 
@@ -151,9 +151,10 @@ npm run build       # offline PWA production bundle
 
 | Name | Role |
 |---|---|
-| Kaushik S | Concept, ADAS algorithms, WebGL pipeline, full-stack development |
-
-`[Add teammates and who built what, if any.]`
+| Kaushik S (Team Leader) | Concept, ADAS algorithms, WebGL pipeline and full-stack development |
+| Bhavyaa Sathasivam | Road safety research and evidence (crash data, citations, field observations) |
+| Nanditha V | Testing, QA and documentation (scenario testing, bug reports, README and docs) |
+| Harish Velavan | UI/UX design and demo video (HUD and UI design, demo video, pitch visuals) |
 
 ## Documentation
 
