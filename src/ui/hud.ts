@@ -17,7 +17,8 @@ export function renderTacticalHud(
   vruTargets: ReadonlyArray<DetectedVru> = [],
   speedAssessment: SafeSpeedAssessment | null = null,
   aiPath: ReadonlyArray<ProjectedPathSample> = [],
-  takeoverActive = false
+  takeoverActive = false,
+  compareSplit: number | null = null
 ): void {
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   const cw = Math.max(1, Math.round((hudCanvas.clientWidth || window.innerWidth) * dpr));
@@ -31,7 +32,8 @@ export function renderTacticalHud(
   if (!ctx) return;
   ctx.clearRect(0, 0, cw, ch);
 
-  const hasAdasOverlay = vruTargets.length > 0 || speedAssessment !== null || aiPath.length > 1;
+  const hasAdasOverlay =
+    vruTargets.length > 0 || speedAssessment !== null || aiPath.length > 1 || compareSplit !== null;
   if (!hud.showReticle && !hud.showCorridor && !hud.showGrid && !hasAdasOverlay) return;
   if (!glCanvas.width || !glCanvas.height) return;
 
@@ -43,6 +45,16 @@ export function renderTacticalHud(
 
   ctx.save();
   ctx.lineWidth = Math.max(1, 1 * dpr);
+
+  // When in Compare mode, clip AI path & VRU brackets strictly to the right (Sightline) side
+  // so the left half remains 100% pure unaltered Original!
+  if (compareSplit !== null) {
+    ctx.save();
+    const splitPx = x0 + compareSplit * dw;
+    ctx.beginPath();
+    ctx.rect(splitPx, y0, Math.max(0, x0 + dw - splitPx), dh);
+    ctx.clip();
+  }
 
   // Curved AI Autopilot Driving Path Ribbon (pure monochrome white translucent corridor)
   if (aiPath.length >= 2) {
@@ -214,6 +226,71 @@ export function renderTacticalHud(
       ctx.fillStyle = target.urgent ? '#000000' : '#ffffff';
       ctx.fillText(tag, bx + padX, tagY + 13 * dpr);
     }
+  }
+
+  // End right-half Compare clip before drawing Compare labels/handle & bottom speed pill
+  if (compareSplit !== null) {
+    ctx.restore();
+
+    const splitPx = x0 + compareSplit * dw;
+    const pillFont = `600 ${Math.round(11.5 * dpr)}px -apple-system, BlinkMacSystemFont, "Inter", sans-serif`;
+    ctx.font = pillFont;
+
+    // Left badge: "Original"
+    if (splitPx - x0 > 90 * dpr) {
+      const txt = 'Original';
+      const tw = ctx.measureText(txt).width + 18 * dpr;
+      const th = 24 * dpr;
+      const lx = x0 + 16 * dpr;
+      const ly = y0 + 16 * dpr;
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.76)';
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+      ctx.lineWidth = 1 * dpr;
+      ctx.beginPath();
+      ctx.roundRect(lx, ly, tw, th, 999);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(txt, lx + 9 * dpr, ly + 16 * dpr);
+    }
+
+    // Right badge: "Sightline"
+    if (x0 + dw - splitPx > 96 * dpr) {
+      const txt = 'Sightline';
+      const tw = ctx.measureText(txt).width + 18 * dpr;
+      const th = 24 * dpr;
+      const rx = x0 + dw - tw - 16 * dpr;
+      const ry = y0 + 16 * dpr;
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.roundRect(rx, ry, tw, th, 999);
+      ctx.fill();
+      ctx.fillStyle = '#000000';
+      ctx.fillText(txt, rx + 9 * dpr, ry + 16 * dpr);
+    }
+
+    // Center draggable monochrome handle on the vertical divider
+    const cy = y0 + dh * 0.5;
+    const hr = 15 * dpr;
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = '#000000';
+    ctx.lineWidth = 1.5 * dpr;
+    ctx.beginPath();
+    ctx.arc(splitPx, cy, hr, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Crisp left/right chevrons inside handle
+    ctx.strokeStyle = '#000000';
+    ctx.lineWidth = 1.6 * dpr;
+    ctx.beginPath();
+    ctx.moveTo(splitPx - 3.5 * dpr, cy - 4 * dpr);
+    ctx.lineTo(splitPx - 7.5 * dpr, cy);
+    ctx.lineTo(splitPx - 3.5 * dpr, cy + 4 * dpr);
+    ctx.moveTo(splitPx + 3.5 * dpr, cy - 4 * dpr);
+    ctx.lineTo(splitPx + 7.5 * dpr, cy);
+    ctx.lineTo(splitPx + 3.5 * dpr, cy + 4 * dpr);
+    ctx.stroke();
   }
 
   // Minimal monochrome ADAS Safe-Speed & Sightline pill at bottom-center of stage

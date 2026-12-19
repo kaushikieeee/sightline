@@ -84,7 +84,6 @@ export class EmergencyAndAudioService {
   };
   private watchId: number | null = null;
   private audioCtx: AudioContext | null = null;
-  private lastVoiceAt = 0;
   private lastChimeAt = 0;
   private motionHandler: ((ev: DeviceMotionEvent) => void) | null = null;
 
@@ -171,22 +170,12 @@ export class EmergencyAndAudioService {
     }
   }
 
-  /** Speaks a concise audio-first driving advisory without abrupt stream cancellation pops. */
-  public speakAdvisory(message: string, minIntervalMs = 5500): void {
-    const now = performance.now();
-    if (now - this.lastVoiceAt < minIntervalMs) return;
-    try {
-      if (!('speechSynthesis' in window)) return;
-      // Never violently cancel an in-flight utterance (causes CoreAudio DAC pops on macOS/iOS)
-      if (window.speechSynthesis.speaking || window.speechSynthesis.pending) return;
-      this.lastVoiceAt = now;
-      const u = new SpeechSynthesisUtterance(message);
-      u.rate = 1.04;
-      u.pitch = 1.0;
-      u.volume = 0.85;
-      window.speechSynthesis.speak(u);
-    } catch {
-      // Ignore unsupported speech synthesis
-    }
+  /**
+   * No-op placeholder retained for API compatibility.
+   * Browser `window.speechSynthesis` triggers CoreAudio hardware pops on macOS when utterances end;
+   * Sightline uses pure Web Audio automotive chimes (`CarAudioSynth`) for pop-free alerts.
+   */
+  public speakAdvisory(_message: string, _minIntervalMs = 5500): void {
+    // Intentionally silent: handled cleanly by CarAudioSynth without CoreAudio TTS teardown pops
   }
 }

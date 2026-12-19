@@ -381,10 +381,11 @@ function renderLoop(now: number): void {
     hudCanvas,
     glCanvas,
     state.hud,
-    activeVruTargets,
-    activeSpeedAssessment,
-    aiPath,
-    takeoverActive
+    state.viewMode === 'raw' || holdRawPeek ? [] : activeVruTargets,
+    state.viewMode === 'raw' || holdRawPeek ? null : activeSpeedAssessment,
+    state.viewMode === 'raw' || holdRawPeek ? [] : aiPath,
+    takeoverActive,
+    state.viewMode === 'split-v' && !holdRawPeek ? state.splitPos : null
   );
 
   // Authentic car turn-signal tick-tock & Autopilot banner updates while overtaking / taking over
