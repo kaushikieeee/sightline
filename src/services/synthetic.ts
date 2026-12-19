@@ -1480,7 +1480,8 @@ export class SyntheticFogSimulator {
     for (const h of this.hazards) {
       if (!h.active) continue;
       const label = h.kind === 'stalled' ? 'Stalled car' : h.kind === 'cones' ? 'Road works' : h.kind === 'rider' ? 'Two-wheeler' : 'Pedestrian';
-      consider(h.wz, h.lat, h.halfW, h.halfLen, h.speed, label, h, h.kind === 'stalled' || h.kind === 'cones');
+      const effHalfW = h.kind === 'ped' && h.crossing ? 3.2 : h.halfW;
+      consider(h.wz, h.lat, effHalfW, h.halfLen, h.speed, label, h, h.kind === 'stalled' || h.kind === 'cones');
     }
     return best;
   }
@@ -1566,9 +1567,9 @@ export class SyntheticFogSimulator {
       if (h.kind === 'rider') {
         h.wz += h.speed * dt;
       } else if (h.kind === 'ped') {
-        if (!h.crossing && !h.crossed && dz < 34 && dz > 8) h.crossing = true;
+        if (!h.crossing && !h.crossed && dz < 48 && dz > 6) h.crossing = true;
         if (h.crossing) {
-          h.lat -= 1.4 * dt;
+          h.lat -= 1.75 * dt;
           if (h.lat < -(half + 2.4)) {
             h.crossing = false;
             h.crossed = true;
@@ -1859,13 +1860,18 @@ export class SyntheticFogSimulator {
     let aeb = false;
     if (lead) {
       const closing = this.egoSpeed - lead.speed;
-      if (closing > 0.6 && lead.gap < (closing * closing) / 13 + 3.5) {
-        a = -8.5;
+      const stopThreshold = (closing * closing) / 13 + 5.5;
+      if (closing > 0.4 && (lead.gap < stopThreshold || lead.gap < 14)) {
+        const neededDecel = (closing * closing) / Math.max(0.8, 2 * (lead.gap - 2.2));
+        a = -Math.max(10.5, Math.min(24, neededDecel));
         aeb = true;
       }
     }
     if (cur?.kind === 'takeover') a = Math.min(a, -3.2);
     this.egoSpeed = Math.max(0, this.egoSpeed + a * dt);
+    if (aeb && lead && lead.gap < 2.6 && this.egoSpeed > lead.speed) {
+      this.egoSpeed = Math.max(0, lead.speed);
+    }
 
     if (aeb && !this.aebActive && this.simTime - this.lastAebEventAt > 3 && lead) {
       this.lastAebEventAt = this.simTime;
