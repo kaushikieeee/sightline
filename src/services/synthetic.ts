@@ -1,9 +1,9 @@
 /**
- * @fileoverview GPU-accelerated WebGL 3D procedural highway & volumetric atmospheric fog simulator.
- * Features ground-locked 3D perspective projection across curved hilly roadways, height-stratified
- * Koschmieder volumetric mist, wet asphalt specular mirror reflections, multi-vehicle aerodynamic
- * silhouettes with wet tire spray wakes, oncoming high-beam Mie glare, elevated highway gantries,
- * roadside hazard drills, refractive windshield raindrop beads cleared by animated wipers, and CMOS noise.
+ * @fileoverview Next-generation GPU WebGL 3D procedural highway, overtaking & volumetric fog simulator.
+ * Features interactive ego overtaking maneuvers with realistic body-roll banking, AI passing cars,
+ * 3D parallax roadside conifer trees, continuous steel W-beam guardrails, reflective curve chevrons,
+ * micro-roughness wet asphalt puddle reflections, sculpted aerodynamic vehicles with tire spray wakes,
+ * oncoming high-beam Mie glare, windshield raindrop refraction, and exact 3D ground-truth target projection.
  * @author Kaushik S <https://kaushikieee.dev>
  */
 
@@ -18,197 +18,181 @@ export interface SimulatorPreset {
   config: Omit<SimulatorConfig, 'scenario' | 'paused'>;
 }
 
+export interface OvertakeStatus {
+  /** Active ego maneuver phase. */
+  phase: 'cruising' | 'pulling-out' | 'passing' | 'merging-back';
+  /** Whether overtaking right now is safe given fog visibility, oncoming traffic, and road curves. */
+  safeToOvertake: boolean;
+  /** Plain-English ADAS overtaking advisory. */
+  reason: string;
+  /** Distance to nearest oncoming vehicle in meters (null if none). */
+  oncomingDistMeters: number | null;
+}
+
 export const SIMULATOR_PRESETS: ReadonlyArray<SimulatorPreset> = [
   {
-    id: 'interstate-fog',
-    name: 'Interstate Fog',
-    shortCode: 'Interstate',
-    description: '4-lane wet expressway in drifting morning fog with gantry lamps and moderate traffic.',
+    id: 'valley-mist',
+    name: 'Rural Fog & Rider',
+    shortCode: 'Rural Rider',
+    description: 'Two-lane foggy rural road with a two-wheeler rider ahead and oncoming headlights.',
     config: {
-      speedKmh: 78,
-      fogDensity: 0.62,
-      fogPatchiness: 0.58,
-      airlightLevel: 0.78,
-      daylight: 0.66,
-      curvature: 0.28,
-      hills: 0.26,
-      lanes: 4,
-      wetAsphalt: 0.62,
+      speedKmh: 68,
+      fogDensity: 0.72,
+      fogPatchiness: 0.88,
+      airlightLevel: 0.76,
+      daylight: 0.58,
+      curvature: 0.42,
+      hills: 0.42,
+      lanes: 2,
+      wetAsphalt: 0.58,
       precipType: 0,
       precipIntensity: 0.0,
       wipers: 0,
-      leadTraffic: 2,
+      leadTraffic: 1,
       oncomingTraffic: 1,
-      streetlamps: 0.7,
-      headlightBeam: 0.45,
+      streetlamps: 0.22,
+      headlightBeam: 0.6,
       roadFurniture: 1,
-      hazardType: 0,
+      hazardType: 4,
       sensorNoise: 0.14,
       cameraFov: 1.0,
       cameraHeight: 1.38,
       lanePosition: 0.0,
       windshieldDrops: 0.0,
-      bridges: 1,
+      bridges: 0,
+      aiOvertaking: 0,
     },
   },
   {
-    id: 'alpine-whiteout',
-    name: 'Alpine Whiteout',
-    shortCode: 'Whiteout',
-    description: 'Extreme high-altitude whiteout on winding 2-lane mountain S-curves with driving snow.',
+    id: 'interstate-fog',
+    name: 'Blind Overtake',
+    shortCode: 'Overtake',
+    description: 'Foggy highway with a slower freight truck ahead, passing traffic, and oncoming headlights.',
     config: {
-      speedKmh: 52,
-      fogDensity: 0.88,
-      fogPatchiness: 0.82,
-      airlightLevel: 0.94,
-      daylight: 0.92,
-      curvature: 0.82,
-      hills: 0.68,
-      lanes: 2,
-      wetAsphalt: 0.35,
-      precipType: 2,
-      precipIntensity: 0.78,
-      wipers: 1,
-      leadTraffic: 1,
-      oncomingTraffic: 1,
-      streetlamps: 0.15,
-      headlightBeam: 0.65,
+      speedKmh: 82,
+      fogDensity: 0.62,
+      fogPatchiness: 0.68,
+      airlightLevel: 0.78,
+      daylight: 0.64,
+      curvature: 0.24,
+      hills: 0.25,
+      lanes: 4,
+      wetAsphalt: 0.72,
+      precipType: 0,
+      precipIntensity: 0.0,
+      wipers: 0,
+      leadTraffic: 2,
+      oncomingTraffic: 2,
+      streetlamps: 0.74,
+      headlightBeam: 0.48,
       roadFurniture: 1,
-      hazardType: 1,
-      sensorNoise: 0.2,
-      cameraFov: 1.04,
-      cameraHeight: 1.48,
+      hazardType: 0,
+      sensorNoise: 0.12,
+      cameraFov: 1.0,
+      cameraHeight: 1.38,
       lanePosition: 0.0,
-      windshieldDrops: 0.25,
-      bridges: 0,
+      windshieldDrops: 0.0,
+      bridges: 1,
+      aiOvertaking: 1,
     },
   },
   {
     id: 'midnight-glare',
-    name: 'Midnight Glare',
+    name: 'Night Rain & Glare',
     shortCode: 'Night Glare',
-    description: 'Pitch-black rain-slicked highway with blinding oncoming high-beams and wet reflections.',
+    description: 'Rain-slicked midnight highway with blinding oncoming high-beams, wipers, and overtaking cars.',
     config: {
-      speedKmh: 86,
-      fogDensity: 0.46,
-      fogPatchiness: 0.44,
+      speedKmh: 88,
+      fogDensity: 0.48,
+      fogPatchiness: 0.5,
       airlightLevel: 0.22,
       daylight: 0.05,
-      curvature: 0.32,
-      hills: 0.24,
+      curvature: 0.3,
+      hills: 0.22,
       lanes: 4,
-      wetAsphalt: 0.94,
+      wetAsphalt: 0.96,
       precipType: 1,
-      precipIntensity: 0.72,
+      precipIntensity: 0.74,
       wipers: 2,
       leadTraffic: 2,
       oncomingTraffic: 3,
-      streetlamps: 0.88,
-      headlightBeam: 0.76,
+      streetlamps: 0.92,
+      headlightBeam: 0.78,
       roadFurniture: 1,
       hazardType: 0,
-      sensorNoise: 0.34,
+      sensorNoise: 0.24,
       cameraFov: 1.0,
       cameraHeight: 1.32,
       lanePosition: 0.0,
       windshieldDrops: 0.65,
       bridges: 1,
+      aiOvertaking: 1,
     },
   },
   {
-    id: 'valley-mist',
-    name: 'Rural Two-Wheeler',
-    shortCode: 'Rural Rider',
-    description: 'Two-lane rural road in thick morning mist with a two-wheeler rider ahead.',
+    id: 'alpine-whiteout',
+    name: 'Highway Whiteout',
+    shortCode: 'Whiteout',
+    description: 'Extreme whiteout snowstorm on winding curves with a stalled car hidden ahead.',
     config: {
-      speedKmh: 64,
-      fogDensity: 0.72,
-      fogPatchiness: 0.85,
-      airlightLevel: 0.72,
-      daylight: 0.55,
-      curvature: 0.44,
-      hills: 0.45,
+      speedKmh: 58,
+      fogDensity: 0.86,
+      fogPatchiness: 0.84,
+      airlightLevel: 0.94,
+      daylight: 0.92,
+      curvature: 0.76,
+      hills: 0.62,
       lanes: 2,
-      wetAsphalt: 0.48,
-      precipType: 0,
-      precipIntensity: 0.0,
-      wipers: 0,
+      wetAsphalt: 0.38,
+      precipType: 2,
+      precipIntensity: 0.8,
+      wipers: 1,
       leadTraffic: 1,
       oncomingTraffic: 1,
-      streetlamps: 0.2,
-      headlightBeam: 0.58,
+      streetlamps: 0.16,
+      headlightBeam: 0.65,
       roadFurniture: 1,
-      hazardType: 4,
-      sensorNoise: 0.18,
-      cameraFov: 1.0,
-      cameraHeight: 1.38,
+      hazardType: 1,
+      sensorNoise: 0.16,
+      cameraFov: 1.04,
+      cameraHeight: 1.44,
       lanePosition: 0.0,
-      windshieldDrops: 0.0,
+      windshieldDrops: 0.25,
       bridges: 0,
-    },
-  },
-  {
-    id: 'gantry-rain',
-    name: 'Storm Expressway',
-    shortCode: 'Storm',
-    description: '6-lane motorway in torrential spray, dense overhead gantries, and sweeping wipers.',
-    config: {
-      speedKmh: 98,
-      fogDensity: 0.56,
-      fogPatchiness: 0.62,
-      airlightLevel: 0.5,
-      daylight: 0.34,
-      curvature: 0.18,
-      hills: 0.16,
-      lanes: 6,
-      wetAsphalt: 0.96,
-      precipType: 1,
-      precipIntensity: 0.94,
-      wipers: 2,
-      leadTraffic: 4,
-      oncomingTraffic: 2,
-      streetlamps: 0.95,
-      headlightBeam: 0.6,
-      roadFurniture: 1,
-      hazardType: 0,
-      sensorNoise: 0.28,
-      cameraFov: 1.08,
-      cameraHeight: 1.65,
-      lanePosition: 0.0,
-      windshieldDrops: 0.8,
-      bridges: 1,
+      aiOvertaking: 0,
     },
   },
   {
     id: 'hazard-drill',
-    name: 'Hazard Obstacle',
-    shortCode: 'Hazard Drill',
-    description: 'Low-visibility stress test with veiled cones and work-zone obstruction in heavy fog.',
+    name: 'Pedestrian Crossing',
+    shortCode: 'Pedestrian',
+    description: 'Dense twilight mist with a pedestrian crossing the road ahead.',
     config: {
-      speedKmh: 46,
-      fogDensity: 0.82,
-      fogPatchiness: 0.66,
-      airlightLevel: 0.84,
-      daylight: 0.76,
-      curvature: 0.24,
+      speedKmh: 54,
+      fogDensity: 0.74,
+      fogPatchiness: 0.78,
+      airlightLevel: 0.62,
+      daylight: 0.42,
+      curvature: 0.22,
       hills: 0.18,
-      lanes: 4,
-      wetAsphalt: 0.54,
+      lanes: 2,
+      wetAsphalt: 0.6,
       precipType: 1,
-      precipIntensity: 0.35,
+      precipIntensity: 0.28,
       wipers: 1,
       leadTraffic: 1,
       oncomingTraffic: 1,
-      streetlamps: 0.48,
-      headlightBeam: 0.62,
+      streetlamps: 0.55,
+      headlightBeam: 0.64,
       roadFurniture: 1,
-      hazardType: 3,
-      sensorNoise: 0.22,
+      hazardType: 2,
+      sensorNoise: 0.16,
       cameraFov: 1.0,
       cameraHeight: 1.38,
       lanePosition: 0.0,
-      windshieldDrops: 0.3,
-      bridges: 1,
+      windshieldDrops: 0.22,
+      bridges: 0,
+      aiOvertaking: 0,
     },
   },
 ];
@@ -268,6 +252,10 @@ uniform float uCamH;
 uniform float uLanePos;
 uniform float uDrops;
 uniform float uBridges;
+uniform float uOvertakeShift;
+uniform float uCameraRoll;
+uniform float uAccelPitch;
+uniform float uAiPasser;
 
 float hash12(vec2 p) {
   vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -327,7 +315,13 @@ float sdTrapezoid(vec2 p, float r1, float r2, float he) {
   return s * sqrt(min(dot(ca, ca), dot(cb, cb)));
 }
 
-// Ground-locked 3D projection aligned identically to the road-plane horizon!
+// Segment distance for continuous 3D W-beam guardrails
+float sdSegment(vec2 p, vec2 a, vec2 b) {
+  vec2 pa = p - a, ba = b - a;
+  float h = clamp(dot(pa, ba) / max(1e-6, dot(ba, ba)), 0.0, 1.0);
+  return length(pa - ba * h);
+}
+
 vec2 projectPoint(
   float latX,
   float heightY,
@@ -350,20 +344,18 @@ vec2 projectPoint(
 // Height-stratified volumetric Koschmieder fog transmittance
 float fogTransmittance(float dz, vec2 screenPos, float heightMeters) {
   float beta = 0.003 + pow(uFogDensity, 1.45) * 0.072;
-  float heightStrat = exp(-max(0.0, heightMeters) * 0.055 * (0.4 + uFogPatch));
+  float heightStrat = exp(-max(0.0, heightMeters) * 0.06 * (0.4 + uFogPatch));
   float mistWave = fbm(vec2(screenPos.x * 2.1 + uTime * 0.075, heightMeters * 0.25 + screenPos.y * 3.0 - uTime * 0.03));
-  float mistMod = mix(1.0, (0.48 + 1.25 * mistWave) * (0.72 + 0.45 * heightStrat), uFogPatch);
+  float mistMod = mix(1.0, (0.45 + 1.28 * mistWave) * (0.72 + 0.45 * heightStrat), uFogPatch);
   return exp(-beta * dz * mistMod);
 }
 
-// Compute subtle refractive windshield raindrop offset + wiper wipe mask
 vec3 computeWindshieldDroplets(vec2 uv, vec2 sc) {
   if (uDrops <= 0.005) return vec3(0.0);
   float wiperClear = 1.0;
   if (uWipers > 0.5) {
     float freq = uWipers > 1.5 ? 4.4 : 2.0;
     float phase = fract(uTime * freq / 6.28318);
-    // Distance to wiper sweep arcs lowers raindrop buildup
     float dArcL = length(sc - vec2(-0.42, -0.54));
     float dArcR = length(sc - vec2( 0.16, -0.54));
     if (dArcL < 0.72 || dArcR < 0.72) {
@@ -382,7 +374,7 @@ vec3 computeWindshieldDroplets(vec2 uv, vec2 sc) {
     if (rnd.x > 1.0 - uDrops * 0.34 * wiperClear) {
       vec2 center = (rnd - 0.5) * 0.48;
       vec2 d = f - center;
-      d.y *= 0.72; // slight gravity teardrop elongation
+      d.y *= 0.72;
       float r = 0.16 + 0.12 * rnd.y;
       float len = length(d);
       if (len < r) {
@@ -395,68 +387,78 @@ vec3 computeWindshieldDroplets(vec2 uv, vec2 sc) {
   return vec3(offset, spec);
 }
 
+// ACES-inspired photographic tone roll-off so headlights & streetlamps look natural
+vec3 filmicTone(vec3 x) {
+  return (x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14);
+}
+
 void main() {
   float aspect = uRes.x / max(1.0, uRes.y);
   vec2 scRaw = (vUv - 0.5) * vec2(aspect, 1.0);
 
-  // Subtle windshield droplet refraction before scene evaluation
-  vec3 dropInfo = computeWindshieldDroplets(vUv, scRaw);
-  vec2 sc = scRaw + dropInfo.xy;
+  // Subtle realistic steering banking roll during curves & overtaking lane changes
+  float cr = cos(uCameraRoll);
+  float sr = sin(uCameraRoll);
+  vec2 scRolled = mat2(cr, -sr, sr, cr) * scRaw;
 
-  // Suspension micro-bob & lateral lane positioning
+  vec3 dropInfo = computeWindshieldDroplets(vUv, scRaw);
+  vec2 sc = scRolled + dropInfo.xy;
+
   float speedNorm = clamp(uDist > 0.0 ? 1.0 : 0.0, 0.0, 1.0);
-  float bob = (sin(uTime * 10.5) * 0.0014 + sin(uTime * 3.4) * 0.0018) * speedNorm;
+  float bob = (sin(uTime * 11.2) * 0.0013 + sin(uTime * 3.6) * 0.0018) * speedNorm;
   float camH = uCamH + bob;
   float laneW = 3.55;
   float halfRoad = uLanes * 0.5 * laneW;
   float egoBase = uLanes > 2.5 ? laneW * 0.5 : laneW * 0.48;
-  float egoLaneOffset = egoBase + uLanePos * (halfRoad - 1.2);
+  // Combine manual lane offset + interactive overtaking lateral shift (meters)
+  float egoLaneOffset = egoBase + uLanePos * (halfRoad - 1.2) + uOvertakeShift;
 
   float camBaseX = roadCenterX(uDist) + egoLaneOffset;
   float camSlopeX = (roadCenterX(uDist + 1.0) - roadCenterX(uDist));
   float camBaseY = roadElevY(uDist);
   float camSlopeY = (roadElevY(uDist + 1.0) - roadElevY(uDist));
 
-  // Neutral photographic fog veil & sky dome
-  vec3 airCol = mix(vec3(0.06, 0.065, 0.075), vec3(0.92, 0.93, 0.94), uAirlight);
-  vec3 skyZenith = mix(vec3(0.012, 0.015, 0.02), vec3(0.54, 0.56, 0.60), uDaylight);
-  vec3 skyHorizon = mix(skyZenith, airCol, clamp(0.45 + uFogDensity * 0.55, 0.0, 1.0));
+  // Neutral photographic fog veil & atmospheric sky dome
+  vec3 airCol = mix(vec3(0.055, 0.06, 0.07), vec3(0.91, 0.92, 0.93), uAirlight);
+  vec3 skyZenith = mix(vec3(0.010, 0.013, 0.018), vec3(0.50, 0.53, 0.57), uDaylight);
+  vec3 skyHorizon = mix(skyZenith, airCol, clamp(0.48 + uFogDensity * 0.52, 0.0, 1.0));
 
-  float horizonY = clamp(0.045 + camSlopeY * 0.38 + bob * 0.75, -0.18, 0.24);
+  float horizonY = clamp(0.045 + camSlopeY * 0.38 + bob * 0.75 - uAccelPitch * 0.015, -0.18, 0.24);
 
-  // 1. SKY DOME & VOLUMETRIC OVERCAST STRATA
+  // 1. SKY DOME & VOLUMETRIC OVERCAST CLOUDS
   float skyT = clamp((sc.y - horizonY) / 0.55, 0.0, 1.0);
   vec3 col = mix(skyHorizon, skyZenith, pow(skyT, 0.65));
-  float cloudFbm = fbm(vec2(sc.x * 2.2 + uTime * 0.02, sc.y * 4.8 + 1.5));
-  col = mix(col, mix(col * 0.8, airCol, 0.48), cloudFbm * 0.36 * (1.0 - skyT * 0.5));
+  float cloudFbm = fbm(vec2(sc.x * 2.0 + uTime * 0.018, sc.y * 4.4 + 1.5));
+  col = mix(col, mix(col * 0.78, airCol, 0.46), cloudFbm * 0.38 * (1.0 - skyT * 0.5));
 
-  // 2. LAYERED MOUNTAIN RIDGES & CONIFER FOREST SILHOUETTES
+  // 2. DISTANT MOUNTAIN RIDGES & HORIZON FOREST
   float panShift = camSlopeX * 2.6 + uDist * 0.0007;
-  float farRidge = horizonY + 0.042 + 0.095 * fbm(vec2(sc.x * 2.3 + panShift * 0.35, 2.7)) - 0.022;
+  float farRidge = horizonY + 0.042 + 0.095 * fbm(vec2(sc.x * 2.2 + panShift * 0.35, 2.7)) - 0.022;
   if (sc.y < farRidge && sc.y >= horizonY - 0.012) {
     float tFar = fogTransmittance(165.0, sc, 12.0);
-    vec3 ridgeCol = mix(vec3(0.028, 0.032, 0.04), vec3(0.14, 0.15, 0.16), uDaylight);
+    vec3 ridgeCol = mix(vec3(0.025, 0.029, 0.036), vec3(0.13, 0.14, 0.15), uDaylight);
     col = mix(airCol, ridgeCol, tFar);
   }
-  float pineNoise = vnoise(vec2(sc.x * 52.0 + panShift * 3.2, 1.4));
-  float nearTrees = horizonY + 0.016 + 0.044 * fbm(vec2(sc.x * 8.8 + panShift * 1.05, 5.9)) + 0.014 * pineNoise;
+  float pineNoise = vnoise(vec2(sc.x * 54.0 + panShift * 3.2, 1.4));
+  float nearTrees = horizonY + 0.016 + 0.044 * fbm(vec2(sc.x * 8.6 + panShift * 1.05, 5.9)) + 0.015 * pineNoise;
   if (sc.y < nearTrees && sc.y >= horizonY - 0.015) {
-    float tTree = fogTransmittance(76.0, sc, 5.0);
-    vec3 treeCol = mix(vec3(0.014, 0.017, 0.019), vec3(0.085, 0.095, 0.09), uDaylight);
+    float tTree = fogTransmittance(78.0, sc, 5.0);
+    vec3 treeCol = mix(vec3(0.012, 0.015, 0.017), vec3(0.08, 0.09, 0.085), uDaylight);
     col = mix(airCol, treeCol, tTree);
   }
 
   float pixelDz = 260.0;
   float wetSpecAccumulator = 0.0;
+  float asphaltRoughJitter = 0.0;
 
-  // 3. 3D PERSPECTIVE CURVED HILLY ASPHALT, PAINTED LANES & SHOULDER
+  // 3. 3D CURVED HILLY ASPHALT, TAR SEAMS, WET PUDDLE REFLECTIONS & PAINT
   float belowH = horizonY - sc.y;
   if (belowH > 0.0018) {
-    float dz = clamp(camH / (belowH * uFov), 2.0, 240.0);
+    float dz = clamp(camH / (belowH * uFov), 1.8, 240.0);
     for (int it = 0; it < 3; it++) {
       float wzTmp = uDist + dz;
       float relY = (roadElevY(wzTmp) - camBaseY - camSlopeY * dz) - camH;
-      float targetDz = clamp(-relY / max(0.0018, (horizonY - sc.y) * uFov), 2.0, 240.0);
+      float targetDz = clamp(-relY / max(0.0018, (horizonY - sc.y) * uFov), 1.8, 240.0);
       dz = mix(dz, targetDz, 0.62);
     }
     pixelDz = dz;
@@ -467,25 +469,36 @@ void main() {
     float pxMeters = max(0.022, (dz * uFov) / max(320.0, uRes.y) * 1.3);
 
     float macroGrain = fbm(vec2(worldX * 0.42, wz * 0.11));
-    float microGrain = vnoise(vec2(worldX * 6.2, wz * 2.5));
-    float puddleNoise = fbm(vec2(worldX * 0.34 + 3.8, wz * 0.075));
-    float wetness = uWet * smoothstep(0.24, 0.72, puddleNoise + uWet * 0.38);
+    float microGrain = vnoise(vec2(worldX * 7.5, wz * 3.2));
+    float fineGrain = vnoise(vec2(worldX * 22.0, wz * 9.5));
+    float puddleNoise = fbm(vec2(worldX * 0.36 + 3.8, wz * 0.075));
+    float wetness = uWet * smoothstep(0.22, 0.72, puddleNoise + uWet * 0.40);
+    asphaltRoughJitter = (microGrain - 0.5) * 0.018;
 
-    vec3 shoulderCol = mix(vec3(0.025, 0.027, 0.025), vec3(0.155, 0.165, 0.15), uDaylight);
-    shoulderCol *= 0.72 + 0.52 * macroGrain;
+    // Roadside earth/grass embankment
+    vec3 shoulderCol = mix(vec3(0.022, 0.024, 0.022), vec3(0.145, 0.155, 0.14), uDaylight);
+    shoulderCol *= 0.68 + 0.58 * macroGrain;
 
-    vec3 tarmacCol = mix(vec3(0.022, 0.023, 0.026), vec3(0.14, 0.145, 0.15), uDaylight);
-    tarmacCol *= (0.80 + 0.30 * microGrain) * (1.0 - wetness * 0.35);
+    // Textured asphalt with aggregate grain & subtle longitudinal tar cracks
+    vec3 tarmacCol = mix(vec3(0.020, 0.021, 0.024), vec3(0.135, 0.140, 0.146), uDaylight);
+    tarmacCol *= (0.76 + 0.24 * microGrain + 0.12 * fineGrain) * (1.0 - wetness * 0.38);
 
-    // Longitudinal tire polish tracks in lanes
+    // Subtle dark asphalt tar crack seam along lane joints
+    float crack = smoothstep(0.045, 0.01, abs(fract(worldX / laneW + 0.03 * sin(wz * 0.25)) - 0.5));
+    tarmacCol *= 1.0 - crack * 0.22;
+
+    // Tire wear tracks
     float lanePhase = abs(fract((worldX + halfRoad) / laneW) - 0.5);
     float tireTrack = smoothstep(0.25, 0.14, abs(lanePhase - 0.21));
-    tarmacCol *= 1.0 - tireTrack * 0.17;
-    tarmacCol = mix(tarmacCol, skyHorizon * 0.68, wetness * 0.42);
+    tarmacCol *= 1.0 - tireTrack * 0.18;
 
-    // Road lane paint markings
+    // Wet sky puddle mirror reflection broken up by asphalt micro-texture
+    float puddleFresnel = mix(0.22, 0.68, smoothstep(8.0, 95.0, dz));
+    tarmacCol = mix(tarmacCol, skyHorizon * (0.62 + 0.18 * microGrain), wetness * puddleFresnel * 0.65);
+
+    // Painted Road Markings
     float mark = 0.0;
-    float paintWear = 0.80 + 0.20 * vnoise(vec2(worldX * 3.2, wz * 0.45));
+    float paintWear = 0.78 + 0.22 * vnoise(vec2(worldX * 3.2, wz * 0.45));
     float edgeDist = min(abs(worldX + (halfRoad - 0.26)), abs(worldX - (halfRoad - 0.26)));
     mark = max(mark, smoothstep(0.11 + pxMeters, 0.035, edgeDist));
 
@@ -517,28 +530,28 @@ void main() {
 
     vec3 paintCol = mix(vec3(0.56), vec3(0.96), uDaylight) * paintWear;
     tarmacCol = mix(tarmacCol, paintCol, mark * 0.92);
-    tarmacCol += vec3(0.98) * studGlow * 0.88;
+    tarmacCol += vec3(0.98) * studGlow * 0.9;
 
-    // Own vehicle forward headlight pool on tarmac
-    float beamLat = exp(-pow((worldX - egoLaneOffset) / (2.9 + dz * 0.15), 2.0));
-    float beamDepth = exp(-dz * 0.03) * smoothstep(1.8, 6.5, dz);
-    tarmacCol += (vec3(0.25) + vec3(0.42) * mark) * beamLat * beamDepth * uHeadlight * (1.22 - uDaylight * 0.65);
+    // Own vehicle forward dual low-beam headlight cones on asphalt
+    float beamL = exp(-pow((worldX - (egoLaneOffset - 0.7)) / (2.5 + dz * 0.14), 2.0));
+    float beamR = exp(-pow((worldX - (egoLaneOffset + 0.7)) / (2.5 + dz * 0.14), 2.0));
+    float beamDepth = exp(-dz * 0.028) * smoothstep(1.8, 6.0, dz);
+    tarmacCol += (vec3(0.24) + vec3(0.45) * mark) * (beamL + beamR) * 0.65 * beamDepth * uHeadlight * (1.22 - uDaylight * 0.65);
 
-    // Overhead streetlamp reflections on asphalt
+    // Overhead streetlamp reflections on wet & dry asphalt
     if (uStreetlamps > 0.01) {
       float lampSpacing = 44.0;
       float lampPhaseZ = (fract(wz / lampSpacing) - 0.5) * lampSpacing;
-      float lampPool = exp(-(lampPhaseZ * lampPhaseZ) / 64.0) * exp(-(worldX * worldX) / (halfRoad * halfRoad * 1.35));
-      tarmacCol += vec3(0.28 + 0.42 * wetness) * lampPool * uStreetlamps * (1.15 - uDaylight * 0.55);
+      float lampPool = exp(-(lampPhaseZ * lampPhaseZ) / 60.0) * exp(-(worldX * worldX) / (halfRoad * halfRoad * 1.35));
+      tarmacCol += vec3(0.26 + 0.46 * wetness * (0.7 + 0.6 * microGrain)) * lampPool * uStreetlamps * (1.15 - uDaylight * 0.55);
     }
 
     float roadMask = 1.0 - smoothstep(halfRoad - pxMeters, halfRoad + pxMeters * 2.0, abs(worldX));
     vec3 groundCol = mix(shoulderCol, tarmacCol, roadMask);
 
-    // Roadside gravel verge + subtle shadow under guardrails
     if (uFurniture > 0.5) {
       float railFoot = smoothstep(0.32 + pxMeters, 0.04, abs(abs(worldX) - (halfRoad + 1.1)));
-      groundCol *= 1.0 - railFoot * 0.35;
+      groundCol *= 1.0 - railFoot * 0.38;
     }
 
     float tGround = fogTransmittance(dz, sc, 0.0);
@@ -546,37 +559,102 @@ void main() {
     wetSpecAccumulator = wetness * roadMask;
   }
 
-  // 4. ELEVATED 3D GUARDRAIL DELINEATOR POSTS & CURVE CHEVRONS (back-to-front)
-  if (uFurniture > 0.5) {
-    float postStep = 14.0;
-    float basePost = floor(uDist / postStep);
-    for (int i = 10; i >= 1; i--) {
-      float wzPost = (basePost + float(i)) * postStep;
-      float dz = wzPost - uDist;
-      if (dz < 3.0 || dz > 145.0) continue;
+  // 4. 3D PARALLAX ROADSIDE CONIFER TREES (near-field depth rush on both verges)
+  {
+    float treeStep = 22.0;
+    float baseTree = floor(uDist / treeStep);
+    for (int i = 7; i >= 1; i--) {
+      float idx = baseTree + float(i);
+      float wzTree = idx * treeStep;
+      float dz = wzTree - uDist;
+      if (dz < 4.5 || dz > 140.0) continue;
       float scale = 1.0 / (dz * uFov);
-      float tPost = fogTransmittance(dz, sc, 0.6);
+      float tTr = fogTransmittance(dz, sc, 3.0);
 
       for (int side = 0; side < 2; side++) {
         float sgn = side == 0 ? -1.0 : 1.0;
-        float px = sgn * (halfRoad + 1.12);
-        vec2 bp = projectPoint(px, 0.0, dz, horizonY, camBaseX, camSlopeX, camBaseY, camSlopeY, camH);
+        float jitter = hash12(vec2(idx, float(side) * 7.3));
+        if (jitter < 0.25) continue;
+        float tx = sgn * (halfRoad + 4.8 + jitter * 7.5);
+        vec2 bp = projectPoint(tx, 0.0, dz, horizonY, camBaseX, camSlopeX, camBaseY, camSlopeY, camH);
         vec2 pr = sc - bp;
-        float postW = max(0.0014, 0.11 * scale);
-        float postH = 0.92 * scale;
-        if (pr.y >= 0.0 && pr.y <= postH && abs(pr.x) < postW) {
-          vec3 pCol = mix(vec3(0.08), vec3(0.38), uDaylight);
-          // Retro-reflective white tab near top of post
-          if (pr.y > postH * 0.68 && pr.y < postH * 0.88) {
-            pCol = vec3(0.96) * (0.45 + 0.85 * uHeadlight);
+        float treeH = (7.0 + jitter * 5.0) * scale;
+        float trunkW = max(0.0015, 0.22 * scale);
+
+        if (pr.y >= 0.0 && pr.y <= treeH && abs(pr.x) < treeH * 0.34) {
+          float hFrac = pr.y / max(0.001, treeH);
+          // Tiered conifer pine boughs
+          float tiers = 0.28 * (1.0 - hFrac) * (0.72 + 0.36 * fract(hFrac * 5.0));
+          bool inFoliage = hFrac > 0.14 && abs(pr.x) < tiers * treeH;
+          bool inTrunk = hFrac <= 0.22 && abs(pr.x) < trunkW;
+          if (inFoliage || inTrunk) {
+            vec3 foliageCol = mix(vec3(0.012, 0.015, 0.013), vec3(0.075, 0.088, 0.078), uDaylight);
+            foliageCol *= 0.72 + 0.45 * (pr.x / max(0.001, tiers * treeH) + 0.5);
+            col = mix(airCol, foliageCol, tTr);
           }
-          col = mix(airCol, pCol, tPost);
         }
       }
     }
   }
 
-  // 5. OVERHEAD STREETLAMPS, VOLUMETRIC MIE SHAFTS & HIGHWAY OVERPASS GANTRIES
+  // 5. CONTINUOUS 3D STEEL W-BEAM GUARDRAILS, DELINEATOR POSTS & CURVE CHEVRONS
+  if (uFurniture > 0.5) {
+    float postStep = 14.0;
+    float basePost = floor(uDist / postStep);
+    for (int i = 9; i >= 1; i--) {
+      float wzPost = (basePost + float(i)) * postStep;
+      float wzNext = wzPost + postStep;
+      float dz = wzPost - uDist;
+      float dzNext = wzNext - uDist;
+      if (dz < 2.8 || dz > 135.0) continue;
+      float scale = 1.0 / (dz * uFov);
+      float tPost = fogTransmittance(dz, sc, 0.65);
+
+      for (int side = 0; side < 2; side++) {
+        float sgn = side == 0 ? -1.0 : 1.0;
+        float px = sgn * (halfRoad + 1.12);
+        vec2 bp = projectPoint(px, 0.0, dz, horizonY, camBaseX, camSlopeX, camBaseY, camSlopeY, camH);
+        vec2 railA = projectPoint(px, 0.64, dz, horizonY, camBaseX, camSlopeX, camBaseY, camSlopeY, camH);
+        vec2 railB = projectPoint(px, 0.64, dzNext, horizonY, camBaseX, camSlopeX, camBaseY, camSlopeY, camH);
+
+        // Continuous metallic W-beam rail span
+        float railHalfH = max(0.0018, 0.14 * scale);
+        float dRail = sdSegment(sc, railA, railB);
+        if (dRail < railHalfH) {
+          float metallic = 0.75 + 0.35 * smoothstep(railHalfH, 0.0, dRail);
+          vec3 railCol = mix(vec3(0.08), vec3(0.42), uDaylight) * metallic;
+          col = mix(airCol, railCol, tPost);
+        }
+
+        // Vertical post + retro-reflective marker tab
+        vec2 pr = sc - bp;
+        float postW = max(0.0014, 0.10 * scale);
+        float postH = 0.92 * scale;
+        if (pr.y >= 0.0 && pr.y <= postH && abs(pr.x) < postW) {
+          vec3 pCol = mix(vec3(0.06), vec3(0.32), uDaylight);
+          if (pr.y > postH * 0.68 && pr.y < postH * 0.88) {
+            pCol = vec3(0.96) * (0.45 + 0.88 * uHeadlight);
+          }
+          col = mix(airCol, pCol, tPost);
+        }
+
+        // Curve Warning Chevron Board on outer bend when curvature is significant
+        float curveRate = roadCenterX(wzPost + 6.0) - 2.0 * roadCenterX(wzPost) + roadCenterX(wzPost - 6.0);
+        if (abs(curveRate) > 0.14 && sign(curveRate) == -sgn && mod(basePost + float(i), 2.0) < 0.5) {
+          vec2 chC = projectPoint(px + sgn * 0.35, 1.35, dz, horizonY, camBaseX, camSlopeX, camBaseY, camSlopeY, camH);
+          vec2 chHalf = vec2(0.34, 0.42) * scale;
+          if (sdRoundBox(sc - chC, chHalf, 0.03 * scale) < 0.0) {
+            vec2 lp = (sc - chC) / max(vec2(0.001), chHalf);
+            float chev = step(abs(lp.x * sgn - abs(lp.y) * 0.85 + 0.2), 0.28);
+            vec3 chCol = mix(vec3(0.08), vec3(0.96), chev) * (0.45 + 0.75 * uHeadlight);
+            col = mix(airCol, chCol, tPost);
+          }
+        }
+      }
+    }
+  }
+
+  // 6. OVERHEAD STREETLAMPS, VOLUMETRIC MIE SHAFTS & HIGHWAY OVERPASSES
   if (uStreetlamps > 0.01 || uBridges > 0.5) {
     float lampSpacing = 44.0;
     float baseIdx = floor(uDist / lampSpacing);
@@ -587,7 +665,6 @@ void main() {
       float tLamp = fogTransmittance(dz, sc, 5.5);
       float scale = 1.0 / (dz * uFov);
 
-      // Highway overpass bridge / gantry arch every 3rd interval
       if (uBridges > 0.5 && mod(baseIdx + float(i), 3.0) < 0.5) {
         vec2 gL = projectPoint(-(halfRoad + 2.2), 5.8, dz, horizonY, camBaseX, camSlopeX, camBaseY, camSlopeY, camH);
         vec2 gR = projectPoint( (halfRoad + 2.2), 5.8, dz, horizonY, camBaseX, camSlopeX, camBaseY, camSlopeY, camH);
@@ -595,18 +672,15 @@ void main() {
         vec2 pilR = projectPoint( (halfRoad + 1.8), 0.0, dz, horizonY, camBaseX, camSlopeX, camBaseY, camSlopeY, camH);
         float deckH = max(0.004, 0.85 * scale);
         float pilW = max(0.0025, 0.45 * scale);
-        vec3 concrete = mix(vec3(0.035), vec3(0.22), uDaylight);
+        vec3 concrete = mix(vec3(0.032), vec3(0.22), uDaylight);
 
-        // Left & right bridge concrete piers
         if ((abs(sc.x - pilL.x) < pilW && sc.y >= pilL.y && sc.y <= gL.y) ||
             (abs(sc.x - pilR.x) < pilW && sc.y >= pilR.y && sc.y <= gR.y)) {
           col = mix(airCol, concrete * 0.85, tLamp);
         }
-        // Horizontal overpass span
         if (sc.x >= gL.x && sc.x <= gR.x && abs(sc.y - gL.y) < deckH) {
           col = mix(airCol, concrete, tLamp);
         }
-        // Overhead illuminated reflective highway gantry signboard
         vec2 signC = projectPoint(halfRoad * 0.36, 5.95, dz, horizonY, camBaseX, camSlopeX, camBaseY, camSlopeY, camH);
         vec2 signHalf = vec2(2.7, 0.92) * scale;
         float sdS = sdRoundBox(sc - signC, signHalf, 0.06 * scale);
@@ -622,7 +696,6 @@ void main() {
         }
       }
 
-      // Streetlamp poles & volumetric Mie cones
       if (uStreetlamps > 0.01) {
         for (int side = 0; side < 2; side++) {
           float sgn = side == 0 ? -1.0 : 1.0;
@@ -654,16 +727,36 @@ void main() {
     }
   }
 
-  // 6. LEAD TRAFFIC (Aerodynamic Sedans, SUVs & Semi-Trucks + Wet Tire Spray Plumes)
-  for (int i = 0; i < 4; i++) {
-    if (float(i) >= uLeadCount - 0.1) continue;
-    float slot = 3.0 - float(i);
-    float dz = 17.0 + slot * 20.0 + sin(uTime * (0.32 + float(i) * 0.12) + float(i) * 2.3) * 5.0;
-    if (dz > 145.0) continue;
+  // 7. LEAD TRAFFIC + AI OVERTAKING PASSER CAR (back-to-front)
+  for (int i = 0; i < 5; i++) {
+    bool isPasser = (i == 4);
+    if (!isPasser && float(i) >= uLeadCount - 0.1) continue;
+    if (isPasser && uAiPasser < 0.5) continue;
 
-    bool isTruck = (i == 0 || i == 2);
-    float laneSlot = mod(float(i), 2.0) < 0.5 ? egoBase : (uLanes > 2.5 ? laneW * 1.5 : egoBase);
-    if (uLanes < 2.5) laneSlot = egoBase;
+    float dz = 0.0;
+    bool isTruck = false;
+    float laneSlot = egoBase;
+
+    if (isPasser) {
+      // Fast passing sedan sweeps past from behind on adjacent left/passing lane and recedes into fog
+      float pCycle = fract(uTime * 0.085 + 0.12);
+      if (pCycle < 0.22) continue; // brief gap between passing cars
+      float pNorm = (pCycle - 0.22) / 0.78;
+      dz = mix(4.2, 135.0, pow(pNorm, 1.55));
+      // Smoothly pulls back into right lane far ahead after passing!
+      float mergeRight = smoothstep(0.55, 0.85, pNorm);
+      float passLane = uLanes > 2.5 ? laneW * 1.5 : -laneW * 0.52;
+      laneSlot = mix(passLane, egoBase, mergeRight);
+      isTruck = false;
+    } else {
+      float slot = 3.0 - float(i);
+      dz = 18.0 + slot * 20.0 + sin(uTime * (0.32 + float(i) * 0.12) + float(i) * 2.3) * 5.0;
+      isTruck = (i == 0 || i == 2);
+      laneSlot = mod(float(i), 2.0) < 0.5 ? egoBase : (uLanes > 2.5 ? laneW * 1.5 : egoBase);
+      if (uLanes < 2.5) laneSlot = egoBase;
+    }
+
+    if (dz < 3.5 || dz > 145.0) continue;
 
     float scale = 1.0 / (dz * uFov);
     float vehW = isTruck ? 2.52 : 1.94;
@@ -675,70 +768,65 @@ void main() {
 
     // Wet tire wake spray mist kicking up behind rear wheels
     if (uWet > 0.15) {
-      float sprayW = vehW * 0.75 * scale;
-      float sprayH = (isTruck ? 1.8 : 1.0) * scale;
+      float sprayW = vehW * 0.78 * scale;
+      float sprayH = (isTruck ? 1.85 : 1.05) * scale;
       vec2 spUv = (pRel - vec2(0.0, sprayH * 0.45)) / max(vec2(0.001), vec2(sprayW, sprayH));
-      float spEnv = exp(-dot(spUv, spUv) * 1.8);
-      float spNoise = fbm(spUv * 3.5 + vec2(0.0, uTime * 3.8 + float(i)));
-      col = mix(col, airCol * 1.04, clamp(spEnv * spNoise * uWet * 0.48 * tVeh, 0.0, 0.55));
+      float spEnv = exp(-dot(spUv, spUv) * 1.75);
+      float spNoise = fbm(spUv * 3.6 + vec2(0.0, uTime * 4.2 + float(i)));
+      col = mix(col, airCol * 1.04, clamp(spEnv * spNoise * uWet * 0.5 * tVeh, 0.0, 0.55));
     }
 
-    // Wet road taillight reflection streaks below bumper
+    // Textured wet-asphalt taillight reflection streaks
     if (wetSpecAccumulator > 0.02 && sc.y < baseC.y && pixelDz < dz + 14.0) {
       float dy = baseC.y - sc.y;
       float streakW = max(0.004, 0.24 * scale);
-      float lx1 = abs(sc.x - (baseC.x - vehW * 0.38 * scale));
-      float lx2 = abs(sc.x - (baseC.x + vehW * 0.38 * scale));
+      float sxJ = sc.x + asphaltRoughJitter;
+      float lx1 = abs(sxJ - (baseC.x - vehW * 0.38 * scale));
+      float lx2 = abs(sxJ - (baseC.x + vehW * 0.38 * scale));
       float streak = (exp(-(lx1 * lx1) / (streakW * streakW)) + exp(-(lx2 * lx2) / (streakW * streakW)))
-                   * exp(-dy * 13.0) * wetSpecAccumulator;
-      col += vec3(0.95, 0.30, 0.22) * streak * 0.58 * (0.3 + 0.7 * tVeh);
+                   * exp(-dy * 12.5) * wetSpecAccumulator;
+      col += vec3(0.95, 0.28, 0.20) * streak * 0.62 * (0.3 + 0.7 * tVeh);
     }
 
-    // Underbody contact ambient occlusion shadow
     float shadow = exp(-pow(pRel.x / (vehW * 0.58 * scale), 2.0) - pow((pRel.y + 0.02 * scale) / (0.14 * scale), 2.0));
     if (sc.y <= baseC.y + 0.08 * scale) {
-      col *= 1.0 - shadow * 0.62 * tVeh;
+      col *= 1.0 - shadow * 0.64 * tVeh;
     }
 
     float bodyMask = 0.0;
     vec3 bodyShade = mix(vec3(0.045), vec3(0.24), uDaylight);
 
-    // Tires
     float tireL = sdRoundBox(pRel - vec2(-vehW * 0.40, 0.24) * scale, vec2(0.18, 0.24) * scale, 0.04 * scale);
     float tireR = sdRoundBox(pRel - vec2( vehW * 0.40, 0.24) * scale, vec2(0.18, 0.24) * scale, 0.04 * scale);
     if (min(tireL, tireR) < 0.0) {
       bodyMask = 1.0;
-      bodyShade = vec3(0.015);
+      bodyShade = vec3(0.014);
     }
 
     if (isTruck) {
-      // Semi-trailer box + rear doors + reflective safety tape + ICC bumper
       float dBox = sdRoundBox(pRel - vec2(0.0, 2.05) * scale, vec2(vehW * 0.49, 1.55) * scale, 0.08 * scale);
       if (dBox < 0.0) {
         bodyMask = 1.0;
         float vGrad = clamp((pRel.y / max(0.001, vehH * scale)), 0.0, 1.0);
-        bodyShade = mix(vec3(0.06), vec3(0.32), uDaylight) * (0.76 + 0.38 * vGrad);
-        // Center trailer door seam
-        if (abs(pRel.x) < 0.03 * scale) bodyShade *= 0.65;
-        // High-visibility retro-reflective DOT conspicuity strip
+        bodyShade = mix(vec3(0.055), vec3(0.32), uDaylight) * (0.76 + 0.38 * vGrad);
+        if (abs(pRel.x) < 0.03 * scale) bodyShade *= 0.62;
         if (abs(pRel.y - 0.85 * scale) < 0.06 * scale && abs(pRel.x) < vehW * 0.44 * scale) {
           bodyShade = vec3(0.92) * (0.5 + 0.6 * uHeadlight);
         }
       }
     } else {
-      // Sculpted aerodynamic sedan / fastback silhouette (tapered trapezoid greenhouse + wider haunches)
       float dLower = sdRoundBox(pRel - vec2(0.0, 0.60) * scale, vec2(vehW * 0.49, 0.35) * scale, 0.14 * scale);
       float dGreen = sdTrapezoid(pRel - vec2(0.0, 1.14) * scale, vehW * 0.44 * scale, vehW * 0.31 * scale, 0.26 * scale);
       if (min(dLower, dGreen) < 0.0) {
         bodyMask = 1.0;
         float vGrad = clamp((pRel.y / max(0.001, vehH * scale)), 0.0, 1.0);
-        bodyShade = mix(vec3(0.045), vec3(0.25), uDaylight) * (0.72 + 0.48 * vGrad);
-        // Tinted rear glass
+        bodyShade = mix(vec3(0.04), vec3(0.26), uDaylight) * (0.72 + 0.48 * vGrad);
+        // Subtle sky reflection on trunk deck & roof
+        if (abs(pRel.y - 0.92 * scale) < 0.06 * scale) bodyShade += skyHorizon * 0.14;
         float dGlass = sdTrapezoid(pRel - vec2(0.0, 1.15) * scale, vehW * 0.36 * scale, vehW * 0.26 * scale, 0.18 * scale);
         if (dGlass < 0.0) {
-          bodyShade = mix(vec3(0.018), vec3(0.10), uDaylight) + skyHorizon * 0.12;
+          bodyShade = mix(vec3(0.015), vec3(0.09), uDaylight) + skyHorizon * 0.14;
         }
-        // Rear license plate
         float dPlate = sdRoundBox(pRel - vec2(0.0, 0.56) * scale, vec2(0.22, 0.08) * scale, 0.01 * scale);
         if (dPlate < 0.0) bodyShade = mix(bodyShade, vec3(0.84), 0.72);
       }
@@ -748,7 +836,7 @@ void main() {
       col = mix(airCol, bodyShade, tVeh);
     }
 
-    // Dual taillights + 3rd center high-mount stop lamp + Mie fog halo
+    // Taillight cores + modern LED lightbar hint on passer + Mie fog halo
     float tailY = isTruck ? 0.96 : 0.82;
     vec2 tlP = baseC + vec2(-vehW * 0.39, tailY) * scale;
     vec2 trP = baseC + vec2( vehW * 0.39, tailY) * scale;
@@ -758,10 +846,25 @@ void main() {
     float dTR = length(sc - trP);
     float tailCore = exp(-(dTL * dTL) / (coreSz * coreSz)) + exp(-(dTR * dTR) / (coreSz * coreSz));
     float tailBloom = (exp(-dTL / bloomSz) + exp(-dTR / bloomSz)) * (0.28 + 0.56 * uFogDensity);
-    col += vec3(1.0, 0.22, 0.14) * (tailCore * 1.1 + tailBloom * 0.44) * (0.22 + 0.78 * tVeh);
+    if (isPasser && abs(pRel.y - tailY * scale) < 0.04 * scale && abs(pRel.x) < vehW * 0.38 * scale) {
+      tailCore += 0.55;
+    }
+    col += vec3(1.0, 0.22, 0.14) * (tailCore * 1.15 + tailBloom * 0.44) * (0.22 + 0.78 * tVeh);
+
+    // Realistic blinking right turn-signal indicator on AI passing car as it merges back into lane!
+    if (isPasser) {
+      float pCycleSig = fract(uTime * 0.085 + 0.12);
+      float pNormSig = (pCycleSig - 0.22) / 0.78;
+      if (pNormSig > 0.48 && pNormSig < 0.88 && step(0.5, fract(uTime * 2.2)) > 0.5) {
+        vec2 blinkP = baseC + vec2(vehW * 0.43, tailY) * scale;
+        float dBl = length(sc - blinkP);
+        float blGlow = exp(-(dBl * dBl) / max(1e-5, pow(0.14 * scale, 2.0))) + exp(-dBl / max(0.014, 1.3 * scale)) * 0.45;
+        col += vec3(1.0, 0.65, 0.12) * blGlow * (0.3 + 0.7 * tVeh);
+      }
+    }
   }
 
-  // 7. ONCOMING TRAFFIC WITH VOLUMETRIC MIE HEADLIGHT GLARE
+  // 8. ONCOMING TRAFFIC WITH VOLUMETRIC MIE HEADLIGHT GLARE
   for (int i = 0; i < 3; i++) {
     if (float(i) >= uOncomingCount - 0.1) continue;
     float cycle = fract(uTime * 0.18 + float(i) * 0.37);
@@ -777,9 +880,7 @@ void main() {
       sdRoundBox(pRel - vec2(0.0, 0.58) * scale, vec2(vehW * 0.48, 0.34) * scale, 0.12 * scale),
       sdTrapezoid(pRel - vec2(0.0, 1.12) * scale, vehW * 0.42 * scale, vehW * 0.30 * scale, 0.25 * scale)
     );
-    if (dOnc < 0.0) {
-      col = mix(airCol, vec3(0.025), tOnc);
-    }
+    if (dOnc < 0.0) col = mix(airCol, vec3(0.024), tOnc);
 
     vec2 hlL = baseC + vec2(-vehW * 0.37, 0.68) * scale;
     vec2 hlR = baseC + vec2( vehW * 0.37, 0.68) * scale;
@@ -798,13 +899,14 @@ void main() {
     if (wetSpecAccumulator > 0.02 && sc.y < baseC.y) {
       float dy = baseC.y - sc.y;
       float wStreak = max(0.005, 0.28 * scale + dy * 0.06);
-      float refl = (exp(-pow((sc.x - hlL.x) / wStreak, 2.0)) + exp(-pow((sc.x - hlR.x) / wStreak, 2.0)))
+      float sxJ = sc.x + asphaltRoughJitter * 1.4;
+      float refl = (exp(-pow((sxJ - hlL.x) / wStreak, 2.0)) + exp(-pow((sxJ - hlR.x) / wStreak, 2.0)))
                  * exp(-dy * 7.2) * wetSpecAccumulator * nightBoost;
-      col += vec3(0.96, 0.98, 1.0) * refl * 0.74 * (0.3 + 0.7 * tOnc);
+      col += vec3(0.96, 0.98, 1.0) * refl * 0.76 * (0.3 + 0.7 * tOnc);
     }
   }
 
-  // 8. HIDDEN ROADSIDE HAZARD DRILLS
+  // 9. HIDDEN ROADSIDE HAZARD DRILLS (Stalled Car, Pedestrian, Cones, Two-Wheeler Rider)
   if (uHazard > 0.5) {
     float hzCycle = fract(uTime * 0.062 + 0.35);
     float hzDz = mix(76.0, 12.5, hzCycle);
@@ -850,7 +952,6 @@ void main() {
         }
       }
     } else {
-      // Two-Wheeler / Scooter Rider cruising slowly on right rural shoulder with single taillight
       float riderX = egoBase + 0.65 + sin(uTime * 1.4) * 0.14;
       vec2 rc = projectPoint(riderX, 0.0, hzDz, horizonY, camBaseX, camSlopeX, camBaseY, camSlopeY, camH);
       vec2 pr = sc - rc;
@@ -858,10 +959,7 @@ void main() {
       float bike = sdRoundBox(pr - vec2(0.0, 0.68) * scale, vec2(0.24, 0.24) * scale, 0.08 * scale);
       float rider = sdRoundBox(pr - vec2(0.0, 1.14) * scale, vec2(0.25, 0.32) * scale, 0.10 * scale);
       float helmet = length(pr - vec2(0.0, 1.62) * scale) - 0.16 * scale;
-      if (min(min(wheel, bike), min(rider, helmet)) < 0.0) {
-        col = mix(airCol, vec3(0.02), tHz);
-      }
-      // Single narrow red taillight + fog halo
+      if (min(min(wheel, bike), min(rider, helmet)) < 0.0) col = mix(airCol, vec3(0.02), tHz);
       vec2 tl = rc + vec2(0.0, 0.72) * scale;
       float dtl = length(sc - tl);
       float core = exp(-(dtl * dtl) / max(1e-5, pow(0.09 * scale, 2.0)));
@@ -870,13 +968,19 @@ void main() {
     }
   }
 
-  // 9. OWN HEADLIGHT FOG BACKSCATTER VEIL
+  // 10. OWN HEADLIGHT FOG BACKSCATTER + DRIFTING LOW-LYING VOLUMETRIC MIST SHEETS
+  if (uFogDensity > 0.12) {
+    float mistBand = exp(-pow((sc.y - (horizonY - 0.06)) * 5.2, 2.0));
+    float drift1 = fbm(vec2(sc.x * 2.6 - uTime * 0.22, sc.y * 5.0 + uDist * 0.015));
+    float drift2 = fbm(vec2(sc.x * 4.4 + uTime * 0.16, sc.y * 7.5 - uDist * 0.02));
+    col = mix(col, airCol * 1.03, mistBand * (drift1 * 0.55 + drift2 * 0.45) * uFogDensity * uFogPatch * 0.42);
+  }
   if (uHeadlight > 0.01 && uFogDensity > 0.08) {
     float bs = exp(-pow(sc.x * 1.35, 2.0) - pow((sc.y + 0.24) * 2.2, 2.0));
     col = mix(col, airCol * 1.06, bs * uHeadlight * uFogDensity * 0.34);
   }
 
-  // 10. PRECIPITATION (Rain Streaks / Swirling Snow)
+  // 11. PRECIPITATION (Rain Streaks / Swirling Snow)
   if (uPrecipType > 0.5 && uPrecipInt > 0.01) {
     float pAcc = 0.0;
     if (uPrecipType < 1.5) {
@@ -909,10 +1013,9 @@ void main() {
     }
   }
 
-  // Windshield droplet subtle specular rim
   col += vec3(dropInfo.z) * (0.35 + 0.65 * uAirlight);
 
-  // 11. ANIMATED WINDSHIELD WIPERS
+  // 12. ANIMATED WINDSHIELD WIPERS
   if (uWipers > 0.5) {
     float freq = uWipers > 1.5 ? 4.4 : 2.0;
     float sweep = 0.5 - 0.5 * cos(uTime * freq);
@@ -923,17 +1026,27 @@ void main() {
       vec2 rel = scRaw - pivot;
       float proj = dot(rel, wDir);
       float perp = abs(dot(rel, vec2(-wDir.y, wDir.x)));
-      if (proj > 0.06 && proj < 0.72 && perp < 0.0075) {
-        col = vec3(0.015);
-      }
+      if (proj > 0.06 && proj < 0.72 && perp < 0.0075) col = vec3(0.015);
     }
   }
 
-  // 12. CMOS SENSOR SHOT NOISE & OPTICAL VIGNETTE
+  // 13. SUBTLE REALISTIC CAR HOOD EDGE, DASHBOARD COWL & WINDSHIELD GLASS SHEEN
+  float glassSheen = smoothstep(0.6, 1.0, vUv.y) * 0.035;
+  col += skyHorizon * glassSheen;
+  float hoodCurve = -0.462 - 0.036 * scRaw.x * scRaw.x + bob * 1.8;
+  if (scRaw.y < hoodCurve) {
+    float hoodSheen = smoothstep(hoodCurve - 0.026, hoodCurve, scRaw.y);
+    float hoodEdgeLine = smoothstep(0.005, 0.0, abs(scRaw.y - hoodCurve));
+    vec3 hoodCol = vec3(0.016) + skyHorizon * (0.09 * hoodSheen + 0.12 * hoodEdgeLine);
+    col = mix(col, hoodCol, smoothstep(hoodCurve + 0.003, hoodCurve - 0.003, scRaw.y));
+  }
+
+  // 14. PHOTOGRAPHIC TONE ROLL-OFF, SENSOR NOISE & VIGNETTE
+  col = mix(col, filmicTone(col * 1.15), 0.32);
   if (uNoise > 0.001) {
     float n1 = hash12(vUv * uRes + fract(uTime * 61.7) * 197.0) - 0.5;
     float n2 = hash12(vUv * uRes + fract(uTime * 37.3 + 0.41) * 311.0) - 0.5;
-    col += (n1 + n2) * uNoise * 0.13;
+    col += (n1 + n2) * uNoise * 0.12;
   }
   col *= 1.0 - dot(vUv - 0.5, vUv - 0.5) * 0.28;
 
@@ -941,9 +1054,6 @@ void main() {
 }
 `;
 
-/**
- * Real-time WebGL 3D procedural volumetric highway & fog simulator.
- */
 export class SyntheticFogSimulator {
   public readonly canvas: HTMLCanvasElement;
   private gl: WebGLRenderingContext | null = null;
@@ -954,6 +1064,13 @@ export class SyntheticFogSimulator {
   private lastTick = performance.now();
   private simTime = 0;
   private simDist = 0;
+
+  // Interactive ego overtaking maneuver state
+  private overtakeTimer = -1; // -1 = cruising, >= 0 active maneuver seconds
+  private readonly overtakeDuration = 6.4;
+  private overtakeShift = 0;
+  private cameraRoll = 0;
+  private accelPitch = 0;
 
   constructor(width = 1280, height = 720, initialScenario: SyntheticSceneMode = 'interstate-fog') {
     this.canvas = document.createElement('canvas');
@@ -1018,6 +1135,8 @@ export class SyntheticFogSimulator {
     const paused = this.config.paused;
     this.config = createSimulatorConfig(scenario);
     this.config.paused = paused;
+    this.overtakeTimer = -1;
+    this.overtakeShift = 0;
     return this.getConfig();
   }
 
@@ -1026,13 +1145,124 @@ export class SyntheticFogSimulator {
     return this.getConfig();
   }
 
+  /** Initiates or aborts an interactive overtaking lane-change maneuver. */
+  public toggleOvertake(): boolean {
+    if (this.overtakeTimer >= 0) {
+      // Abort maneuver smoothly by jumping to merge-back phase
+      if (this.overtakeTimer < this.overtakeDuration * 0.72) {
+        this.overtakeTimer = this.overtakeDuration * 0.72;
+      }
+      return false;
+    }
+    this.overtakeTimer = 0;
+    return true;
+  }
+
+  public isOvertaking(): boolean {
+    return this.overtakeTimer >= 0;
+  }
+
+  /** Computes effective instantaneous speed (including acceleration surge while overtaking). */
+  public getEffectiveSpeedKmh(): number {
+    if (this.config.paused) return 0;
+    const surge = this.overtakeTimer >= 0 ? Math.sin((this.overtakeTimer / this.overtakeDuration) * Math.PI) * 24 : 0;
+    return Math.round(this.config.speedKmh + surge);
+  }
+
+  /**
+   * Evaluates real-time ADAS Safe-Overtaking status given oncoming vehicles, fog visibility,
+   * and road curvature.
+   */
+  public getOvertakeStatus(): OvertakeStatus {
+    const c = this.config;
+    const beta = 0.003 + Math.pow(Math.min(1, Math.max(0, c.fogDensity)), 1.45) * 0.072;
+    const visMeters = Math.round(2.996 / beta);
+
+    // Find closest oncoming vehicle distance
+    let minOncoming: number | null = null;
+    for (let i = 0; i < Math.round(c.oncomingTraffic); i++) {
+      const cycle = ((this.simTime * 0.18 + i * 0.37) % 1 + 1) % 1;
+      const dz = 155.0 + (9.5 - 155.0) * cycle;
+      if (minOncoming === null || dz < minOncoming) minOncoming = Math.round(dz);
+    }
+
+    let phase: OvertakeStatus['phase'] = 'cruising';
+    if (this.overtakeTimer >= 0) {
+      const f = this.overtakeTimer / this.overtakeDuration;
+      phase = f < 0.25 ? 'pulling-out' : f < 0.72 ? 'passing' : 'merging-back';
+    }
+
+    // Passing on a 2-lane road puts you directly in oncoming traffic lane
+    const twoLane = c.lanes <= 2;
+    if (twoLane && minOncoming !== null && minOncoming < 95) {
+      return {
+        phase,
+        safeToOvertake: false,
+        reason: `Do not overtake · Oncoming car ${minOncoming} m`,
+        oncomingDistMeters: minOncoming,
+      };
+    }
+    if (visMeters < 65) {
+      return {
+        phase,
+        safeToOvertake: false,
+        reason: `Blind overtake risk · Only ${visMeters} m visibility`,
+        oncomingDistMeters: minOncoming,
+      };
+    }
+    if (twoLane && c.curvature > 0.55) {
+      return {
+        phase,
+        safeToOvertake: false,
+        reason: 'No passing · Blind curve ahead',
+        oncomingDistMeters: minOncoming,
+      };
+    }
+    return {
+      phase,
+      safeToOvertake: true,
+      reason: phase === 'cruising' ? 'Clear to overtake' : 'Overtaking in progress',
+      oncomingDistMeters: minOncoming,
+    };
+  }
+
   public step(now = performance.now()): void {
     const dt = Math.min(0.08, Math.max(0, (now - this.lastTick) * 0.001));
     this.lastTick = now;
 
     if (!this.config.paused) {
       this.simTime += dt;
-      this.simDist += (this.config.speedKmh / 3.6) * dt;
+      const effSpeed = this.getEffectiveSpeedKmh();
+      this.simDist += (effSpeed / 3.6) * dt;
+
+      // Update smooth S-curve overtaking lateral displacement & steering roll
+      if (this.overtakeTimer >= 0) {
+        this.overtakeTimer += dt;
+        const f = this.overtakeTimer / this.overtakeDuration;
+        if (f >= 1.0) {
+          this.overtakeTimer = -1;
+          this.overtakeShift = 0;
+          this.accelPitch = 0;
+        } else {
+          // Shift left into adjacent passing lane (-3.4m) then merge smoothly back
+          const smoothIn = Math.min(1, Math.max(0, f / 0.24));
+          const smoothOut = Math.min(1, Math.max(0, (1 - f) / 0.26));
+          const sIn = smoothIn * smoothIn * (3 - 2 * smoothIn);
+          const sOut = smoothOut * smoothOut * (3 - 2 * smoothOut);
+          const targetLat = this.config.lanes > 2.5 ? 3.55 : -3.45;
+          const prevShift = this.overtakeShift;
+          this.overtakeShift = targetLat * Math.min(sIn, sOut);
+          const latVel = (this.overtakeShift - prevShift) / Math.max(0.008, dt);
+          this.cameraRoll = this.cameraRoll * 0.85 + Math.max(-0.045, Math.min(0.045, -latVel * 0.007)) * 0.15;
+          this.accelPitch = Math.sin(f * Math.PI) * 0.85;
+        }
+      } else {
+        this.overtakeShift *= 0.88;
+        this.accelPitch *= 0.9;
+        // Subtle natural curve banking
+        const cSlope = this.config.curvature * Math.cos(this.simDist * 0.016) * 0.014;
+        this.cameraRoll = this.cameraRoll * 0.92 + cSlope * 0.08;
+      }
     }
 
     const gl = this.gl;
@@ -1069,19 +1299,22 @@ export class SyntheticFogSimulator {
     gl.uniform1f(u.uLanePos, c.lanePosition);
     gl.uniform1f(u.uDrops, c.windshieldDrops);
     gl.uniform1f(u.uBridges, c.bridges);
+    gl.uniform1f(u.uOvertakeShift, this.overtakeShift);
+    gl.uniform1f(u.uCameraRoll, this.cameraRoll);
+    gl.uniform1f(u.uAccelPitch, this.accelPitch);
+    gl.uniform1f(u.uAiPasser, c.aiOvertaking);
 
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
 
   /**
    * Computes exact 3D-projected screen-space bounding boxes for every real vehicle,
-   * two-wheeler, pedestrian, or obstacle currently in front of the ego car.
-   * Mirrors the GLSL projection math 1:1 so simulator object tracking has zero false positives.
+   * passing car, two-wheeler, pedestrian, or obstacle currently ahead.
    */
   public getProjectedTargets(mirrorX = false): DetectedVru[] {
     const c = this.config;
     const aspect = this.canvas.width / Math.max(1, this.canvas.height);
-    const speedMs = (c.paused ? 0 : c.speedKmh) / 3.6;
+    const speedMs = this.getEffectiveSpeedKmh() / 3.6;
 
     const roadCenterX = (wz: number) =>
       c.curvature * (Math.sin(wz * 0.016) * 13.0 + Math.cos(wz * 0.0062) * 19.0);
@@ -1089,26 +1322,34 @@ export class SyntheticFogSimulator {
       c.hills * (Math.sin(wz * 0.013) * 1.85 + Math.cos(wz * 0.0075) * 1.15);
 
     const speedNorm = this.simDist > 0 ? 1 : 0;
-    const bob = (Math.sin(this.simTime * 10.5) * 0.0014 + Math.sin(this.simTime * 3.4) * 0.0018) * speedNorm;
+    const bob = (Math.sin(this.simTime * 11.2) * 0.0013 + Math.sin(this.simTime * 3.6) * 0.0018) * speedNorm;
     const camH = c.cameraHeight + bob;
     const laneW = 3.55;
     const halfRoad = c.lanes * 0.5 * laneW;
     const egoBase = c.lanes > 2.5 ? laneW * 0.5 : laneW * 0.48;
-    const egoLaneOffset = egoBase + c.lanePosition * (halfRoad - 1.2);
+    const egoLaneOffset = egoBase + c.lanePosition * (halfRoad - 1.2) + this.overtakeShift;
 
     const camBaseX = roadCenterX(this.simDist) + egoLaneOffset;
     const camSlopeX = roadCenterX(this.simDist + 1.0) - roadCenterX(this.simDist);
     const camBaseY = roadElevY(this.simDist);
     const camSlopeY = roadElevY(this.simDist + 1.0) - roadElevY(this.simDist);
-    const horizonY = Math.min(0.24, Math.max(-0.18, 0.045 + camSlopeY * 0.38 + bob * 0.75));
+    const horizonY = Math.min(
+      0.24,
+      Math.max(-0.18, 0.045 + camSlopeY * 0.38 + bob * 0.75 - this.accelPitch * 0.015)
+    );
+
+    const cr = Math.cos(-this.cameraRoll);
+    const sr = Math.sin(-this.cameraRoll);
 
     const projectToViewport = (latX: number, heightY: number, dz: number): [number, number] => {
       const wz = this.simDist + dz;
       const rx = roadCenterX(wz) - camBaseX - camSlopeX * dz;
       const ry = roadElevY(wz) - camBaseY - camSlopeY * dz;
-      const sx = (rx + latX) / (dz * c.cameraFov);
-      const sy = horizonY + (ry + heightY - camH) / (dz * c.cameraFov);
-      // Convert centered aspect-scaled coords -> top-left [0..1] viewport UV
+      const sx0 = (rx + latX) / (dz * c.cameraFov);
+      const sy0 = horizonY + (ry + heightY - camH) / (dz * c.cameraFov);
+      // Undo camera roll for exact screen alignment
+      const sx = cr * sx0 - sr * sy0;
+      const sy = sr * sx0 + cr * sy0;
       let u = sx / aspect + 0.5;
       if (mirrorX) u = 1 - u;
       const vTop = 0.5 - sy;
@@ -1125,14 +1366,14 @@ export class SyntheticFogSimulator {
       heightM: number,
       dz: number
     ) => {
-      if (dz < 6 || dz > 92) return;
+      if (dz < 5 || dz > 92) return;
       const [uLeft, vBot] = projectToViewport(latX - widthM * 0.5, 0, dz);
       const [uRight, vTop] = projectToViewport(latX + widthM * 0.5, heightM, dz);
       const x = Math.min(uLeft, uRight);
       const w = Math.abs(uRight - uLeft);
       const y = Math.min(vTop, vBot);
       const h = Math.abs(vBot - vTop);
-      if (x + w < 0.02 || x > 0.98 || y + h < 0.05 || y > 0.98 || w < 0.012 || h < 0.018) return;
+      if (x + w < 0.02 || x > 0.98 || y + h < 0.05 || y > 0.95 || w < 0.012 || h < 0.018) return;
 
       const dist = Math.round(dz);
       const ttcSec = speedMs > 1.5 ? Number((dz / speedMs).toFixed(1)) : null;
@@ -1156,10 +1397,24 @@ export class SyntheticFogSimulator {
     // Lead vehicles
     for (let i = 0; i < Math.round(c.leadTraffic); i++) {
       const slot = 3.0 - i;
-      const dz = 17.0 + slot * 20.0 + Math.sin(this.simTime * (0.32 + i * 0.12) + i * 2.3) * 5.0;
+      const dz = 18.0 + slot * 20.0 + Math.sin(this.simTime * (0.32 + i * 0.12) + i * 2.3) * 5.0;
       const isTruck = i === 0 || i === 2;
       const laneSlot = i % 2 === 0 ? egoBase : c.lanes > 2.5 ? laneW * 1.5 : egoBase;
       pushBox('Vehicle', laneSlot, isTruck ? 2.55 : 1.96, isTruck ? 3.65 : 1.48, dz);
+    }
+
+    // AI Overtaking passing car
+    if (c.aiOvertaking >= 0.5) {
+      const pCycle = ((this.simTime * 0.085 + 0.12) % 1 + 1) % 1;
+      if (pCycle >= 0.22) {
+        const pNorm = (pCycle - 0.22) / 0.78;
+        const dz = 4.2 + (135.0 - 4.2) * Math.pow(pNorm, 1.55);
+        const mergeT = Math.min(1, Math.max(0, (pNorm - 0.55) / 0.3));
+        const mergeRight = mergeT * mergeT * (3 - 2 * mergeT);
+        const passLane = c.lanes > 2.5 ? laneW * 1.5 : -laneW * 0.52;
+        const laneSlot = passLane + (egoBase - passLane) * mergeRight;
+        pushBox('Vehicle', laneSlot, 1.96, 1.48, dz);
+      }
     }
 
     // Active hazard drill

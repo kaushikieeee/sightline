@@ -1192,6 +1192,113 @@ kbd {
   50%, 100% { background: #000000; }
 }
 
+/* Segmented 3-Way Vision Toggle */
+.seg-3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 3px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border-faint);
+}
+
+.seg-3 button {
+  padding: 7px 6px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--fg-muted);
+}
+
+.seg-3 button:hover {
+  color: var(--fg);
+}
+
+.seg-3 button.on {
+  background: var(--fg);
+  color: var(--bg);
+  font-weight: 600;
+}
+
+.overtake-row {
+  margin-top: 7px;
+  padding-top: 7px;
+  border-top: 1px solid var(--border-faint);
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--fg-soft);
+}
+
+.adas-speed-card.danger .overtake-row {
+  border-top-color: rgba(0, 0, 0, 0.16);
+  color: #141414;
+}
+
+/* Interactive Condition Carousel Filter along bottom of stage */
+.condition-carousel {
+  position: absolute;
+  bottom: calc(env(safe-area-inset-bottom) + 64px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 18;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: calc(100% - 28px);
+  padding: 4px;
+  border-radius: 999px;
+  background: rgba(8, 8, 8, 0.74);
+  backdrop-filter: blur(22px);
+  border: 1px solid var(--border);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6);
+}
+
+.carousel-track {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.carousel-track::-webkit-scrollbar {
+  display: none;
+}
+
+.carousel-track button {
+  padding: 6px 13px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--fg-soft);
+}
+
+.carousel-track button:hover {
+  color: var(--fg);
+  background: rgba(255, 255, 255, 0.09);
+}
+
+.carousel-track button.on {
+  background: var(--fg);
+  color: var(--bg);
+  font-weight: 600;
+}
+
+.car-arrow {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border-radius: 999px;
+  color: var(--fg-soft);
+  flex: none;
+}
+
+.car-arrow:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--fg);
+}
+
 /* Responsive Mobile Sidecar Drawer Overlay */
 @media (max-width: 820px) {
   .sidecar {

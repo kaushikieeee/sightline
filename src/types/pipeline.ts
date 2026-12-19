@@ -187,6 +187,8 @@ export interface SimulatorConfig {
   windshieldDrops: number;
   /** Overhead highway bridges / arch overpasses (0 | 1). */
   bridges: number;
+  /** Enable AI passing cars overtaking in the adjacent lane (0 | 1). */
+  aiOvertaking: number;
 }
 
 /** HUD geometric overlay options. */

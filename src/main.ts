@@ -1,7 +1,7 @@
 /**
- * @fileoverview Streamlined Sightline Sidecar controller wiring WebGL fog clearing,
- * 3-domain ADAS Co-Pilot (Safe Speed, Dual 3D/COCO-SSD VRU Shield, Golden-Hour Crash SOS),
- * GPU 3D Fog Road simulator, camera hardware, and offline PWA support.
+ * @fileoverview Focused Judge-Demo Sightline controller wiring the Condition Carousel,
+ * single-glance Sidecar, WebGL fog clearing, interactive 3D overtaking + Safe-Overtake ADAS,
+ * dual 3D/COCO-SSD object detection, and Golden-Hour Crash SOS.
  * @author Kaushik S <https://kaushikieee.dev>
  */
 
@@ -14,65 +14,26 @@ import {
   buildWhatsAppUri,
 } from './adas/emergency';
 import {
-  type RoadSurface,
   type SafeSpeedAssessment,
   type VehicleClass,
   estimateCameraVisibilityMeters,
   evaluateSafeSpeed,
 } from './adas/speedPhysics';
 import { type DetectedVru, NeuralVruDetector } from './adas/vruDetector';
-import {
-  PARAM_MAP,
-  QUICK_PARAM_KEYS,
-  formatParamValue,
-} from './config/parameters';
 import { BUILTIN_PRESETS, findPresetById } from './config/presets';
-import {
-  SIM_PARAM_DESCRIPTORS,
-  type SimParamDescriptor,
-  type SimParamKey,
-  computeVisibilityMeters,
-} from './config/simulatorParams';
+import { computeVisibilityMeters } from './config/simulatorParams';
 import { type FrameSource, SightlineEngine } from './gl/engine';
 import { CameraService } from './services/camera';
-import { ViewportRecorder, exportCanvasSnapshot } from './services/capture';
-import {
-  createDefaultState,
-  decodeParamsFromHash,
-  loadPersistedState,
-  savePersistedState,
-} from './services/storage';
+import { exportCanvasSnapshot } from './services/capture';
+import { loadPersistedState, savePersistedState } from './services/storage';
 import { SIMULATOR_PRESETS, SyntheticFogSimulator } from './services/synthetic';
 import type {
   InputSourceKind,
-  OpticalPreset,
-  ParamDescriptor,
-  ParamKey,
-  ResolutionTier,
   SightlineState,
-  SimulatorConfig,
   SyntheticSceneMode,
   ViewMode,
 } from './types/pipeline';
 import { renderTacticalHud } from './ui/hud';
-
-const VIEW_MODE_CYCLE: ReadonlyArray<ViewMode> = ['enhanced', 'split-v', 'transmission', 'raw'];
-const VIEW_MODE_NAMES: Record<ViewMode, string> = {
-  enhanced: 'Enhanced',
-  'split-v': 'Before / After',
-  'split-h': 'Top / Bottom',
-  quad: '4-View',
-  transmission: 'Fog Depth',
-  edges: 'Edges Only',
-  raw: 'Original',
-};
-
-const CORE_SIM_SCENARIOS: ReadonlyArray<SyntheticSceneMode> = [
-  'interstate-fog',
-  'alpine-whiteout',
-  'midnight-glare',
-  'valley-mist',
-];
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T =>
   document.getElementById(id) as T;
@@ -86,13 +47,8 @@ function updateSliderFill(rng: HTMLInputElement): void {
 }
 
 // --- State ---
-let state: SightlineState = loadPersistedState();
-const urlPayload = decodeParamsFromHash(window.location.hash);
-if (urlPayload) {
-  state.params = urlPayload.params;
-  state.presetId = 'custom';
-  if (urlPayload.viewMode) state.viewMode = urlPayload.viewMode;
-}
+const state: SightlineState = loadPersistedState();
+state.adas.enabled = true;
 
 // --- Core DOM ---
 const glCanvas = $<HTMLCanvasElement>('cv');
@@ -100,11 +56,11 @@ const hudCanvas = $<HTMLCanvasElement>('hudCv');
 const videoEl = $<HTMLVideoElement>('vid');
 const sidecar = $('sidecar');
 const bOpenSidecar = $('bOpenSidecar');
+const conditionCarousel = $('conditionCarousel');
 const startScreen = $('startScreen');
 const launchErr = $('launchErr');
 const statusBadge = $('statusBadge');
 const videoTransport = $('videoTransport');
-const helpModal = $('helpModal');
 
 // --- Services ---
 let engine: SightlineEngine | null = null;
@@ -115,13 +71,12 @@ try {
 }
 
 const cameraService = new CameraService();
-const recorder = new ViewportRecorder();
 const emergencyService = new EmergencyAndAudioService();
 const neuralDetector = new NeuralVruDetector();
 
 let simulator: SyntheticFogSimulator | null = null;
 try {
-  simulator = new SyntheticFogSimulator(1280, 720, 'interstate-fog');
+  simulator = new SyntheticFogSimulator(1280, 720, SIMULATOR_PRESETS[0].id);
 } catch {
   simulator = null;
 }
@@ -129,38 +84,28 @@ try {
 let activeSourceKind: InputSourceKind = 'none';
 let activeFrameSource: FrameSource | null = null;
 let sidecarCollapsed = false;
-let activeTab: 'enhance' | 'safety' | 'sim' | 'setup' = 'enhance';
 let holdRawPeek = false;
 let loopStarted = false;
 
 let activeVruTargets: DetectedVru[] = [];
 let activeSpeedAssessment: SafeSpeedAssessment | null = null;
 let lastVisibilityMeters = 62;
-let lastSpeedKmh = 0;
+let lastSpeedKmh = 68;
 let lastMlTick = 0;
 let sosCountdownTimer: number | null = null;
 let sosCurrentPacket: CrashReportPacket | null = null;
-
-const paramBindings = new Map<
-  ParamKey,
-  { input: HTMLInputElement; readout?: HTMLElement }
->();
-const simBindings = new Map<
-  SimParamKey,
-  { input: HTMLInputElement | HTMLSelectElement; readout?: HTMLElement; desc: SimParamDescriptor }
->();
 
 function showLaunchError(msg: string): void {
   launchErr.textContent = msg;
   launchErr.classList.remove('hidden');
 }
 
-function flashStatus(text: string, durationMs = 1500): void {
+function flashStatus(text: string, durationMs = 1700): void {
   statusBadge.textContent = text;
   statusBadge.classList.remove('hidden');
   if (durationMs > 0) {
     window.setTimeout(() => {
-      if (statusBadge.textContent === text && !recorder.isRecording() && !holdRawPeek) {
+      if (statusBadge.textContent === text && !holdRawPeek) {
         statusBadge.classList.add('hidden');
       }
     }, durationMs);
@@ -171,335 +116,116 @@ function persist(): void {
   savePersistedState(state);
 }
 
-// --- Sidecar Collapse & Tabs ---
-function setSidecarOpen(open: boolean): void {
-  sidecarCollapsed = !open;
-  const inApp = startScreen.classList.contains('hidden') && activeSourceKind !== 'none';
-  sidecar.classList.toggle('collapsed', !open);
-  bOpenSidecar.classList.toggle('hidden', open || !inApp);
-}
+// --- Condition Carousel (5 Curated Judge Scenarios) ---
+function applyDemoCondition(scenarioId: SyntheticSceneMode): void {
+  if (!simulator) return;
+  const cfg = simulator.applyScenario(scenarioId);
 
-function selectTab(tab: typeof activeTab): void {
-  activeTab = tab;
-  document.querySelectorAll<HTMLButtonElement>('.sc-tabs [role="tab"]').forEach((btn) => {
-    const active = btn.dataset.tab === tab;
-    btn.classList.toggle('on', active);
-    btn.setAttribute('aria-selected', String(active));
-  });
-  (['enhance', 'safety', 'sim', 'setup'] as const).forEach((id) => {
-    $(`tab-${id}`).classList.toggle('hidden', id !== tab);
-  });
-}
-
-// --- Presets ---
-function renderPresetButtons(): void {
-  const strip = $('presetStrip');
-  strip.innerHTML = '';
-
-  BUILTIN_PRESETS.forEach((preset, idx) => {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = preset.id === state.presetId ? 'on' : '';
-    btn.title = `[${idx + 1}] ${preset.name} — ${preset.description}`;
-    btn.textContent = preset.name;
-    btn.addEventListener('click', () => applyPreset(preset));
-    strip.appendChild(btn);
-  });
-}
-
-function applyPreset(preset: OpticalPreset): void {
+  // Pair each condition with its optimal optical preset & road surface friction
+  const presetId = scenarioId === 'midnight-glare' ? 'night-glare' : 'dense-fog';
+  const preset = findPresetById(presetId) ?? BUILTIN_PRESETS[0];
   state.presetId = preset.id;
   state.params = { ...preset.params };
-  syncAllControls();
-  persist();
-  flashStatus(preset.name, 1000);
-}
+  state.adas.roadSurface =
+    scenarioId === 'alpine-whiteout'
+      ? 'fog-slick'
+      : scenarioId === 'midnight-glare' || scenarioId === 'hazard-drill'
+        ? 'wet'
+        : 'wet';
 
-// --- Build 6 Essential Enhancement Sliders + B&W Toggle ---
-function createSliderRow(desc: ParamDescriptor): HTMLElement {
-  const wrap = document.createElement('label');
-  wrap.className = 'ctrl-slider';
-  wrap.title = `${desc.description} (Double-click to reset)`;
-
-  const nameEl = document.createElement('span');
-  nameEl.className = 'ctrl-label';
-  nameEl.textContent = desc.label;
-
-  const valEl = document.createElement('span');
-  valEl.className = 'ctrl-val tnum';
-  valEl.textContent = formatParamValue(desc, state.params[desc.key]);
-
-  const rng = document.createElement('input');
-  rng.type = 'range';
-  rng.min = String(desc.min);
-  rng.max = String(desc.max);
-  rng.step = String(desc.step);
-  rng.value = String(state.params[desc.key]);
-  updateSliderFill(rng);
-
-  rng.addEventListener('input', () => {
-    const v = parseFloat(rng.value);
-    updateSliderFill(rng);
-    state.params[desc.key] = v;
-    valEl.textContent = formatParamValue(desc, v);
-    state.presetId = 'custom';
-    syncChromeState();
-    persist();
-  });
-
-  rng.addEventListener('dblclick', () => {
-    state.params[desc.key] = desc.defaultValue;
-    rng.value = String(desc.defaultValue);
-    updateSliderFill(rng);
-    valEl.textContent = formatParamValue(desc, desc.defaultValue);
-    state.presetId = 'custom';
-    syncChromeState();
-    persist();
-  });
-
-  wrap.appendChild(nameEl);
-  wrap.appendChild(valEl);
-  wrap.appendChild(rng);
-  paramBindings.set(desc.key, { input: rng, readout: valEl });
-  return wrap;
-}
-
-function buildQuickControls(): void {
-  const box = $('quickSlidersContainer');
-  box.innerHTML = '';
-  for (const key of QUICK_PARAM_KEYS) {
-    box.appendChild(createSliderRow(PARAM_MAP[key]));
+  if (activeSourceKind !== 'synthetic') {
+    activateSyntheticDemo();
   }
 
-  // Clean Black & White switch at the bottom of the 6 core sliders
-  const bwRow = document.createElement('label');
-  bwRow.className = 'ctrl-toggle';
-  const span = document.createElement('span');
-  span.textContent = 'Black & White Mode';
-  const chk = document.createElement('input');
-  chk.type = 'checkbox';
-  chk.className = 'switch';
-  chk.checked = state.params.mono >= 0.5;
-  chk.addEventListener('change', () => {
-    state.params.mono = chk.checked ? 1 : 0;
-    state.presetId = 'custom';
-    syncChromeState();
-    persist();
-  });
-  bwRow.appendChild(span);
-  bwRow.appendChild(chk);
-  box.appendChild(bwRow);
-  paramBindings.set('mono', { input: chk });
+  syncControls();
+  persist();
+  const match = SIMULATOR_PRESETS.find((p) => p.id === scenarioId);
+  if (match) flashStatus(`${match.name} · ${cfg.speedKmh} km/h`);
 }
 
-// --- Build 4 Scenarios + 8 Clean Simulator Controls ---
-function formatSimValue(desc: SimParamDescriptor, val: number): string {
-  const str = val.toFixed(desc.precision ?? 2);
-  return desc.unit ? `${str}${desc.unit}` : str;
-}
-
-function buildSimulatorControls(): void {
-  const grid = $('simScenarioGrid');
-  grid.innerHTML = '';
-  const visiblePresets = SIMULATOR_PRESETS.filter((p) => CORE_SIM_SCENARIOS.includes(p.id));
-  for (const preset of visiblePresets) {
+function buildConditionCarousel(): void {
+  const track = $('carouselTrack');
+  track.innerHTML = '';
+  for (const preset of SIMULATOR_PRESETS) {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.dataset.scenario = preset.id;
     btn.title = preset.description;
     btn.textContent = preset.name;
-    btn.addEventListener('click', () => {
-      if (!simulator) return;
-      simulator.applyScenario(preset.id);
-      if (activeSourceKind !== 'synthetic') {
-        activateSyntheticSimulator(false);
-      }
-      syncSimulatorControls();
-      flashStatus(preset.name);
-    });
-    grid.appendChild(btn);
-  }
-
-  const container = $('simControlsContainer');
-  container.innerHTML = '';
-  for (const desc of SIM_PARAM_DESCRIPTORS) {
-    const cfg = simulator?.getConfig();
-    const initialVal = cfg ? Number(cfg[desc.key]) : desc.min;
-
-    if (desc.control === 'select' && desc.options) {
-      const wrap = document.createElement('label');
-      wrap.className = 'ctrl-row';
-      const span = document.createElement('span');
-      span.className = 'ctrl-label';
-      span.textContent = desc.label;
-      const sel = document.createElement('select');
-      for (const opt of desc.options) {
-        const o = document.createElement('option');
-        o.value = String(opt.value);
-        o.textContent = opt.label;
-        sel.appendChild(o);
-      }
-      sel.value = String(Math.round(initialVal));
-      sel.addEventListener('change', () => {
-        const val = Number(sel.value);
-        if (desc.key === 'precipType') {
-          // One-click realistic weather bundle (rain/snow + wipers + wet road + droplets)
-          simulator?.updateConfig({
-            precipType: val as 0 | 1 | 2,
-            precipIntensity: val === 0 ? 0 : 0.72,
-            wipers: val === 0 ? 0 : 1,
-            wetAsphalt: val === 1 ? 0.88 : val === 2 ? 0.42 : 0.48,
-            windshieldDrops: val === 1 ? 0.48 : val === 2 ? 0.22 : 0,
-          });
-        } else {
-          simulator?.updateConfig({ [desc.key]: val } as Partial<SimulatorConfig>);
-        }
-      });
-      wrap.appendChild(span);
-      wrap.appendChild(sel);
-      container.appendChild(wrap);
-      simBindings.set(desc.key, { input: sel, desc });
-    } else {
-      const wrap = document.createElement('label');
-      wrap.className = 'ctrl-slider';
-      const nameEl = document.createElement('span');
-      nameEl.className = 'ctrl-label';
-      nameEl.textContent = desc.label;
-      const valEl = document.createElement('span');
-      valEl.className = 'ctrl-val tnum';
-      valEl.textContent = formatSimValue(desc, initialVal);
-
-      const rng = document.createElement('input');
-      rng.type = 'range';
-      rng.min = String(desc.min);
-      rng.max = String(desc.max);
-      rng.step = String(desc.step);
-      rng.value = String(initialVal);
-      updateSliderFill(rng);
-
-      rng.addEventListener('input', () => {
-        const v = parseFloat(rng.value);
-        updateSliderFill(rng);
-        valEl.textContent = formatSimValue(desc, v);
-        if (desc.key === 'daylight') {
-          // Keep fog brightness naturally coherent with Day / Night slider
-          simulator?.updateConfig({
-            daylight: v,
-            airlightLevel: 0.18 + v * 0.72,
-          });
-        } else {
-          simulator?.updateConfig({ [desc.key]: v } as Partial<SimulatorConfig>);
-        }
-        if (desc.key === 'fogDensity') {
-          $('simVisibilityVal').textContent = `${computeVisibilityMeters(v)} m`;
-        }
-      });
-
-      wrap.appendChild(nameEl);
-      wrap.appendChild(valEl);
-      wrap.appendChild(rng);
-      container.appendChild(wrap);
-      simBindings.set(desc.key, { input: rng, readout: valEl, desc });
-    }
+    btn.addEventListener('click', () => applyDemoCondition(preset.id));
+    track.appendChild(btn);
   }
 }
 
-function syncSimulatorControls(): void {
+function stepCarousel(delta: number): void {
   if (!simulator) return;
-  const cfg = simulator.getConfig();
-  $('simVisibilityVal').textContent = `${computeVisibilityMeters(cfg.fogDensity)} m`;
-  $('bSimPause').textContent = cfg.paused ? 'Resume' : 'Pause';
-  $('bSimPause').classList.toggle('on', cfg.paused);
-  $('bSimSplit').classList.toggle('on', state.viewMode === 'split-v' || state.viewMode === 'split-h');
-
-  document.querySelectorAll<HTMLButtonElement>('#simScenarioGrid button').forEach((btn) => {
-    btn.classList.toggle('on', btn.dataset.scenario === cfg.scenario);
-  });
-
-  simBindings.forEach(({ input, readout, desc }, key) => {
-    const v = Number(cfg[key]);
-    if (desc.control === 'select') {
-      (input as HTMLSelectElement).value = String(Math.round(v));
-    } else {
-      const rng = input as HTMLInputElement;
-      rng.value = String(v);
-      updateSliderFill(rng);
-      if (readout) readout.textContent = formatSimValue(desc, v);
-    }
-  });
+  const curr = simulator.getConfig().scenario;
+  const idx = SIMULATOR_PRESETS.findIndex((p) => p.id === curr);
+  const next = SIMULATOR_PRESETS[(idx + delta + SIMULATOR_PRESETS.length) % SIMULATOR_PRESETS.length];
+  applyDemoCondition(next.id);
 }
 
-// --- Sync UI State ---
-function syncChromeState(): void {
-  renderPresetButtons();
+// --- Sidecar Collapse & Control Sync ---
+function setSidecarOpen(open: boolean): void {
+  sidecarCollapsed = !open;
+  const inApp = startScreen.classList.contains('hidden') && activeSourceKind !== 'none';
+  sidecar.classList.toggle('collapsed', !open);
+  bOpenSidecar.classList.toggle('hidden', open || !inApp);
+  conditionCarousel.classList.toggle('hidden', !inApp || activeSourceKind !== 'synthetic' || !open);
+}
 
-  const activePreset = findPresetById(state.presetId);
-  $('inspActivePreset').textContent = activePreset ? activePreset.name : 'Custom';
-  $('activeViewHint').textContent = VIEW_MODE_NAMES[state.viewMode];
-
+function syncControls(): void {
   document.querySelectorAll<HTMLButtonElement>('#viewSegmented button').forEach((btn) => {
     const v = btn.dataset.view as ViewMode;
-    const isMatch = v === state.viewMode || (v === 'split-v' && state.viewMode === 'split-h');
-    btn.classList.toggle('on', isMatch);
+    btn.classList.toggle('on', v === state.viewMode || (v === 'split-v' && state.viewMode === 'split-h'));
   });
 
+  const rngOmega = $<HTMLInputElement>('rngOmega');
+  rngOmega.value = String(state.params.omega);
+  updateSliderFill(rngOmega);
+  $('valOmega').textContent = `${Math.round(state.params.omega * 100)}%`;
+
+  $<HTMLSelectElement>('selVehicleClass').value = state.adas.vehicleClass;
+  $<HTMLInputElement>('chkVruDetect').checked = state.adas.vruDetection;
+  $<HTMLInputElement>('chkVoiceAlerts').checked = state.adas.voiceAlerts;
   $('bMirrorHud').classList.toggle('on', state.mount.windshieldHudMirror);
-  $('bSimSplit').classList.toggle('on', state.viewMode === 'split-v' || state.viewMode === 'split-h');
-  $('cameraHardwareCard').classList.toggle('hidden', activeSourceKind !== 'camera');
+
+  const isSim = activeSourceKind === 'synthetic';
+  $('simSpeedWrap').classList.toggle('hidden', !isSim);
+  $('bOvertake').classList.toggle('hidden', !isSim);
+  $('bSimPause').classList.toggle('hidden', !isSim);
+  $('lblSrcToggle').textContent = activeSourceKind === 'camera' ? '3D Demo' : 'Camera';
 
   const sourceNames: Record<InputSourceKind, string> = {
     none: 'Ready',
-    camera: 'Camera',
-    synthetic: '3D Road',
+    camera: 'Live Camera',
+    synthetic: '3D Demo',
     photo: 'Photo',
     video: 'Video',
   };
   $('sourceLabel').textContent = sourceNames[activeSourceKind];
 
-  const inApp = activeSourceKind !== 'none' && startScreen.classList.contains('hidden');
-  bOpenSidecar.classList.toggle('hidden', !sidecarCollapsed || !inApp);
-  document.documentElement.style.setProperty('--oled-dimmer', String(state.hud.oledDimmer));
-}
+  if (simulator) {
+    const cfg = simulator.getConfig();
+    const rngSpd = $<HTMLInputElement>('rngSimSpeed');
+    rngSpd.value = String(cfg.speedKmh);
+    updateSliderFill(rngSpd);
+    $('valSimSpeed').textContent = `${cfg.speedKmh} km/h`;
+    $('bSimPause').textContent = cfg.paused ? 'Resume' : 'Pause';
+    $('bSimPause').classList.toggle('on', cfg.paused);
+    $('bOvertake').textContent = simulator.isOvertaking() ? 'Abort' : 'Overtake';
 
-function syncAllControls(): void {
-  for (const key of QUICK_PARAM_KEYS) {
-    const binding = paramBindings.get(key);
-    if (!binding) continue;
-    const desc = PARAM_MAP[key];
-    const val = state.params[key];
-    binding.input.value = String(val);
-    updateSliderFill(binding.input);
-    if (binding.readout) binding.readout.textContent = formatParamValue(desc, val);
+    document.querySelectorAll<HTMLButtonElement>('#carouselTrack button').forEach((btn) => {
+      btn.classList.toggle('on', btn.dataset.scenario === cfg.scenario);
+    });
   }
-  const monoBind = paramBindings.get('mono');
-  if (monoBind) monoBind.input.checked = state.params.mono >= 0.5;
 
-  $<HTMLSelectElement>('selResTier').value = String(state.resolutionTier);
-  $<HTMLInputElement>('chkMirrorHud').checked = state.mount.windshieldHudMirror;
-  $<HTMLInputElement>('chkShowCorridor').checked = state.hud.showCorridor;
-
-  const rDim = $<HTMLInputElement>('rngOledDim');
-  rDim.value = String(state.hud.oledDimmer);
-  updateSliderFill(rDim);
-  $('valOledDim').textContent = `${Math.round(state.hud.oledDimmer * 100)}%`;
-
-  $<HTMLInputElement>('chkAdasEnabled').checked = state.adas.enabled;
-  $<HTMLSelectElement>('selVehicleClass').value = state.adas.vehicleClass;
-  $<HTMLSelectElement>('selRoadSurface').value = state.adas.roadSurface;
-  $<HTMLInputElement>('chkVoiceAlerts').checked = state.adas.voiceAlerts;
-  $<HTMLInputElement>('chkVruDetect').checked = state.adas.vruDetection;
-  $<HTMLInputElement>('chkRiderMode').checked = state.adas.riderMode;
-  $<HTMLInputElement>('chkCrashDetect').checked = state.adas.crashDetection;
-  $<HTMLInputElement>('inpEmergNum').value = state.adas.emergencyNumber;
-  $<HTMLInputElement>('inpIcePhone').value = state.adas.iceContactPhone;
-  $<HTMLInputElement>('inpIceNotes').value = state.adas.iceMedicalNotes;
-
-  syncSimulatorControls();
-  syncChromeState();
+  const inApp = startScreen.classList.contains('hidden') && activeSourceKind !== 'none';
+  conditionCarousel.classList.toggle('hidden', !inApp || !isSim || sidecarCollapsed);
 }
 
-// --- Source Switching ---
-function enterInstrumentStage(kind: InputSourceKind, source: FrameSource): void {
+// --- Sources ---
+function enterStage(kind: InputSourceKind, source: FrameSource): void {
   activeSourceKind = kind;
   activeFrameSource = source;
   activeVruTargets = [];
@@ -509,7 +235,7 @@ function enterInstrumentStage(kind: InputSourceKind, source: FrameSource): void 
   sidecar.classList.remove('hidden');
   setSidecarOpen(true);
   videoTransport.classList.toggle('hidden', kind !== 'video');
-  syncChromeState();
+  syncControls();
 
   emergencyService.startGpsTracking();
   if (state.adas.crashDetection) {
@@ -518,8 +244,7 @@ function enterInstrumentStage(kind: InputSourceKind, source: FrameSource): void 
     });
   }
 
-  // Preload real COCO-SSD neural model when using real camera/photo/video
-  if (kind !== 'synthetic' && state.adas.enabled && state.adas.vruDetection) {
+  if (kind !== 'synthetic' && state.adas.vruDetection) {
     void neuralDetector.ensureLoaded();
   }
 
@@ -529,46 +254,25 @@ function enterInstrumentStage(kind: InputSourceKind, source: FrameSource): void 
   }
 }
 
-async function activateLiveCamera(deviceId?: string): Promise<void> {
+function activateSyntheticDemo(): void {
+  if (!engine || !simulator) return;
+  cameraService.stopCamera(videoEl);
+  simulator.step();
+  enterStage('synthetic', simulator.canvas);
+}
+
+async function activateLiveCamera(): Promise<void> {
   if (!engine) return;
   launchErr.classList.add('hidden');
   try {
-    const caps = await cameraService.startCamera(videoEl, deviceId);
-    $('bTorch').classList.toggle('hidden', !caps.torchSupported);
-    $('bTorch').classList.remove('on');
-
-    const devices = await cameraService.listVideoDevices();
-    $('bLens').classList.toggle('hidden', devices.length < 2);
-    const sel = $<HTMLSelectElement>('selCameraDevice');
-    sel.innerHTML = '';
-    devices.forEach((d) => {
-      const opt = document.createElement('option');
-      opt.value = d.deviceId;
-      opt.textContent = d.label;
-      sel.appendChild(opt);
-    });
-    if (cameraService.getActiveDeviceId()) {
-      sel.value = cameraService.getActiveDeviceId();
-    }
-
-    enterInstrumentStage('camera', videoEl);
-    selectTab('enhance');
-    flashStatus('Camera ready');
+    await cameraService.startCamera(videoEl);
+    enterStage('camera', videoEl);
+    flashStatus('Live camera active');
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     showLaunchError(`Could not open camera: ${msg}`);
     flashStatus(msg, 3000);
   }
-}
-
-function activateSyntheticSimulator(focusSimTab = true): void {
-  if (!engine || !simulator) return;
-  cameraService.stopCamera(videoEl);
-  simulator.step();
-  enterInstrumentStage('synthetic', simulator.canvas);
-  if (focusSimTab) selectTab('sim');
-  syncSimulatorControls();
-  flashStatus('3D Fog Road ready');
 }
 
 function loadPhotoFile(file: File): void {
@@ -577,8 +281,7 @@ function loadPhotoFile(file: File): void {
   const url = URL.createObjectURL(file);
   img.onload = () => {
     cameraService.stopCamera(videoEl);
-    enterInstrumentStage('photo', img);
-    selectTab('enhance');
+    enterStage('photo', img);
     flashStatus(`Loaded · ${file.name}`);
   };
   img.onerror = () => {
@@ -591,7 +294,6 @@ function loadPhotoFile(file: File): void {
 function loadVideoFile(file: File): void {
   if (!engine) return;
   cameraService.stopCamera(videoEl);
-
   const url = URL.createObjectURL(file);
   videoEl.srcObject = null;
   videoEl.src = url;
@@ -599,12 +301,11 @@ function loadVideoFile(file: File): void {
   videoEl.muted = true;
   videoEl.play().catch(() => {});
   $('bVidPlay').textContent = 'Pause';
-  enterInstrumentStage('video', videoEl);
-  selectTab('enhance');
+  enterStage('video', videoEl);
   flashStatus(`Video · ${file.name}`);
 }
 
-// --- Main Render Loop ---
+// --- Render & ADAS Loop ---
 let lastUiTick = 0;
 
 function formatClock(sec: number): string {
@@ -651,10 +352,7 @@ function renderLoop(now: number): void {
     holdRawPeek
   );
 
-  // Dual high-accuracy object tracking:
-  // - 3D Road Simulator: exact 60 FPS 3D-projected ground-truth bounding boxes (zero false positives)
-  // - Camera / Photo / Video: real TensorFlow.js COCO-SSD neural model on dehazed GPU output
-  if (state.adas.enabled && state.adas.vruDetection) {
+  if (state.adas.vruDetection) {
     if (activeSourceKind === 'synthetic' && simulator) {
       activeVruTargets = simulator.getProjectedTargets(state.mount.windshieldHudMirror);
     } else if (now - lastMlTick >= 240) {
@@ -669,15 +367,9 @@ function renderLoop(now: number): void {
     activeVruTargets = [];
   }
 
-  renderTacticalHud(
-    hudCanvas,
-    glCanvas,
-    state.hud,
-    activeVruTargets,
-    state.adas.enabled ? activeSpeedAssessment : null
-  );
+  renderTacticalHud(hudCanvas, glCanvas, state.hud, activeVruTargets, activeSpeedAssessment);
 
-  if (now - lastUiTick >= 220) {
+  if (now - lastUiTick >= 200) {
     lastUiTick = now;
     const tele = engine.getTelemetry(state.params);
     $('fpsReadout').textContent = `${tele.fps} fps`;
@@ -698,49 +390,50 @@ function renderLoop(now: number): void {
 
     lastSpeedKmh =
       activeSourceKind === 'synthetic' && simulator
-        ? simulator.getConfig().paused
-          ? 0
-          : simulator.getConfig().speedKmh
+        ? simulator.getEffectiveSpeedKmh()
         : gps.speedKmh ?? 0;
 
-    if (state.adas.enabled) {
-      activeSpeedAssessment = evaluateSafeSpeed(lastVisibilityMeters, lastSpeedKmh, state.adas);
-      $('adasCurrSpeed').textContent = `${activeSpeedAssessment.currentSpeedKmh} km/h`;
-      $('adasSafeSpeed').textContent = `${activeSpeedAssessment.safeMaxSpeedKmh} km/h`;
-      $('adasVisDist').textContent = `${activeSpeedAssessment.visibilityMeters} m`;
-      $('adasStopDist').textContent = `${activeSpeedAssessment.stoppingDistanceMeters} m`;
-      $('adasAdvisory').textContent = activeSpeedAssessment.advisory;
-      $('adasSpeedBadge').textContent =
-        activeSpeedAssessment.status === 'danger'
-          ? 'Slow down'
-          : activeSpeedAssessment.status === 'caution'
-            ? 'Caution'
-            : 'Safe';
-      $('adasSpeedCard').classList.toggle('danger', activeSpeedAssessment.status === 'danger');
+    activeSpeedAssessment = evaluateSafeSpeed(lastVisibilityMeters, lastSpeedKmh, state.adas);
+    $('adasCurrSpeed').textContent = `${activeSpeedAssessment.currentSpeedKmh} km/h`;
+    $('adasSafeSpeed').textContent = `${activeSpeedAssessment.safeMaxSpeedKmh} km/h`;
+    $('adasVisDist').textContent = `${activeSpeedAssessment.visibilityMeters} m`;
+    $('adasStopDist').textContent = `${activeSpeedAssessment.stoppingDistanceMeters} m`;
+    $('adasAdvisory').textContent = activeSpeedAssessment.advisory;
+    $('adasSpeedBadge').textContent =
+      activeSpeedAssessment.status === 'danger'
+        ? 'Slow down'
+        : activeSpeedAssessment.status === 'caution'
+          ? 'Caution'
+          : 'Safe';
+    $('adasSpeedCard').classList.toggle('danger', activeSpeedAssessment.status === 'danger');
 
-      updateVruListUi(activeVruTargets);
-
-      if (state.adas.voiceAlerts || state.adas.riderMode) {
-        const urgentVru = activeVruTargets.find((t) => t.urgent);
-        if (urgentVru) {
-          emergencyService.playAlertChime(true);
-          emergencyService.speakAdvisory(
-            `Caution, ${urgentVru.kind} ahead, ${urgentVru.distanceMeters} meters`,
-            4500
-          );
-        } else if (activeSpeedAssessment.status === 'danger') {
-          emergencyService.playAlertChime(false);
-          emergencyService.speakAdvisory(
-            `Slow down. Safe max speed ${activeSpeedAssessment.safeMaxSpeedKmh} kilometers per hour`,
-            6500
-          );
-        }
-      }
+    // Overtake ADAS Advisor
+    if (activeSourceKind === 'synthetic' && simulator) {
+      const ov = simulator.getOvertakeStatus();
+      $('overtakeRow').classList.remove('hidden');
+      $('overtakeAdvice').textContent = ov.reason;
+      $('bOvertake').textContent = simulator.isOvertaking() ? 'Abort' : 'Overtake';
     } else {
-      activeSpeedAssessment = null;
-      $('adasSpeedBadge').textContent = 'Off';
-      $('adasSpeedCard').classList.remove('danger');
-      updateVruListUi([]);
+      $('overtakeRow').classList.add('hidden');
+    }
+
+    updateVruListUi(activeVruTargets);
+
+    if (state.adas.voiceAlerts) {
+      const urgentVru = activeVruTargets.find((t) => t.urgent);
+      if (urgentVru) {
+        emergencyService.playAlertChime(true);
+        emergencyService.speakAdvisory(
+          `Caution, ${urgentVru.kind} ahead, ${urgentVru.distanceMeters} meters`,
+          4500
+        );
+      } else if (activeSpeedAssessment.status === 'danger') {
+        emergencyService.playAlertChime(false);
+        emergencyService.speakAdvisory(
+          `Slow down. Safe max ${activeSpeedAssessment.safeMaxSpeedKmh} kilometers per hour`,
+          6500
+        );
+      }
     }
 
     if (activeSourceKind === 'video' && videoEl.duration > 0) {
@@ -838,26 +531,29 @@ function startCrashCountdown(peakG: number): void {
   sosCountdownTimer = window.setInterval(() => {
     remaining--;
     $('sosCountdownNum').textContent = String(Math.max(0, remaining));
-    if (remaining <= 0) {
-      openSosDispatch(peakG);
-    } else {
-      emergencyService.playAlertChime(true);
-    }
+    if (remaining <= 0) openSosDispatch(peakG);
+    else emergencyService.playAlertChime(true);
   }, 1000);
 }
 
-// --- Actions ---
-function setViewMode(mode: ViewMode): void {
-  state.viewMode = mode;
-  syncChromeState();
-  persist();
-}
-
-function cycleViewMode(): void {
-  const idx = VIEW_MODE_CYCLE.indexOf(state.viewMode);
-  const next = VIEW_MODE_CYCLE[(idx + 1) % VIEW_MODE_CYCLE.length];
-  setViewMode(next);
-  flashStatus(VIEW_MODE_NAMES[next], 1000);
+function triggerOvertake(): void {
+  if (!simulator || activeSourceKind !== 'synthetic') return;
+  const started = simulator.toggleOvertake();
+  if (started) {
+    const ov = simulator.getOvertakeStatus();
+    if (!ov.safeToOvertake) {
+      flashStatus(`Warning · ${ov.reason}`, 2400);
+      emergencyService.playAlertChime(true);
+      if (state.adas.voiceAlerts) {
+        emergencyService.speakAdvisory(`Warning. ${ov.reason}`, 1500);
+      }
+    } else {
+      flashStatus('Overtaking maneuver started');
+    }
+  } else {
+    flashStatus('Returning to lane');
+  }
+  syncControls();
 }
 
 function takeSnapshot(): void {
@@ -872,30 +568,8 @@ function takeSnapshot(): void {
     state.mount,
     holdRawPeek
   );
-  exportCanvasSnapshot(glCanvas, hudCanvas, state.hud.showCorridor || state.adas.enabled);
-  flashStatus('Saved photo');
-}
-
-function toggleRecording(): void {
-  if (!activeFrameSource) return;
-  if (recorder.isRecording()) {
-    recorder.stop();
-    $('bRec').classList.remove('on');
-    $('lblRec').textContent = 'Record';
-    flashStatus('Saved video clip');
-  } else {
-    try {
-      recorder.start(glCanvas, () => {
-        $('bRec').classList.remove('on');
-        $('lblRec').textContent = 'Record';
-      });
-      $('bRec').classList.add('on');
-      $('lblRec').textContent = 'Stop';
-      flashStatus('Recording video…', 0);
-    } catch (err) {
-      flashStatus(err instanceof Error ? err.message : String(err), 2400);
-    }
-  }
+  exportCanvasSnapshot(glCanvas, hudCanvas, true);
+  flashStatus('Saved snapshot');
 }
 
 function toggleFullscreen(): void {
@@ -913,10 +587,10 @@ function toggleFullscreen(): void {
   }
 }
 
-// --- Event Wiring ---
+// --- Wire Events ---
 function wireEvents(): void {
+  $('bStartSynth').addEventListener('click', () => activateSyntheticDemo());
   $('bStartCamera').addEventListener('click', () => activateLiveCamera());
-  $('bStartSynth').addEventListener('click', () => activateSyntheticSimulator(true));
   $('bStartPhoto').addEventListener('click', () => $<HTMLInputElement>('photoInput').click());
   $('bStartVideo').addEventListener('click', () => $<HTMLInputElement>('videoInput').click());
 
@@ -924,13 +598,96 @@ function wireEvents(): void {
     startScreen.classList.remove('hidden');
     sidecar.classList.add('hidden');
     bOpenSidecar.classList.add('hidden');
-    syncChromeState();
+    conditionCarousel.classList.add('hidden');
   });
 
   $('bCollapseSidecar').addEventListener('click', () => setSidecarOpen(false));
   bOpenSidecar.addEventListener('click', () => setSidecarOpen(true));
 
+  $('bCarPrev').addEventListener('click', () => stepCarousel(-1));
+  $('bCarNext').addEventListener('click', () => stepCarousel(1));
+
+  // Vision Mode Switcher
+  document.querySelectorAll<HTMLButtonElement>('#viewSegmented button').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.viewMode = btn.dataset.view as ViewMode;
+      syncControls();
+      persist();
+    });
+  });
+
+  // Master Fog Clearing Slider
+  const rngOmega = $<HTMLInputElement>('rngOmega');
+  rngOmega.addEventListener('input', () => {
+    const v = parseFloat(rngOmega.value);
+    updateSliderFill(rngOmega);
+    state.params.omega = v;
+    state.params.cgain = 1 + v * 5.2;
+    $('valOmega').textContent = `${Math.round(v * 100)}%`;
+    persist();
+  });
+
+  // Demo Speed & Overtake
+  $('bOvertake').addEventListener('click', triggerOvertake);
+  $('bSimPause').addEventListener('click', () => {
+    if (!simulator) return;
+    simulator.updateConfig({ paused: !simulator.getConfig().paused });
+    syncControls();
+  });
+
+  const rngSimSpeed = $<HTMLInputElement>('rngSimSpeed');
+  rngSimSpeed.addEventListener('input', () => {
+    const v = parseFloat(rngSimSpeed.value);
+    updateSliderFill(rngSimSpeed);
+    $('valSimSpeed').textContent = `${v} km/h`;
+    simulator?.updateConfig({ speedKmh: v });
+  });
+
+  $<HTMLSelectElement>('selVehicleClass').addEventListener('change', (e) => {
+    state.adas.vehicleClass = (e.target as HTMLSelectElement).value as VehicleClass;
+    persist();
+  });
+
+  $<HTMLInputElement>('chkVruDetect').addEventListener('change', (e) => {
+    state.adas.vruDetection = (e.target as HTMLInputElement).checked;
+    if (state.adas.vruDetection && activeSourceKind !== 'synthetic') {
+      void neuralDetector.ensureLoaded();
+    }
+    persist();
+  });
+
+  $<HTMLInputElement>('chkVoiceAlerts').addEventListener('change', (e) => {
+    state.adas.voiceAlerts = (e.target as HTMLInputElement).checked;
+    if (state.adas.voiceAlerts) emergencyService.playAlertChime(false);
+    persist();
+  });
+
+  // Crash SOS
+  $('bTestCrash').addEventListener('click', () => startCrashCountdown(6.2));
+  $('bTriggerSos').addEventListener('click', () => openSosDispatch(0));
+  $('bSosCancel').addEventListener('click', cancelCrashCountdown);
+  $('bSosNow').addEventListener('click', () => openSosDispatch(6.2));
+  $('bCloseSos').addEventListener('click', cancelCrashCountdown);
+  $('bCopySos').addEventListener('click', async () => {
+    if (!sosCurrentPacket) return;
+    try {
+      await navigator.clipboard.writeText(buildEmergencyMessage(sosCurrentPacket));
+      flashStatus('Copied crash details');
+    } catch {
+      flashStatus('Copy blocked');
+    }
+  });
+  $('bStrobeToggle').addEventListener('click', () => $('strobeOverlay').classList.remove('hidden'));
+  $('strobeOverlay').addEventListener('click', () => $('strobeOverlay').classList.add('hidden'));
+
+  // Footer Actions
+  $('bSrcCamera').addEventListener('click', () => {
+    if (activeSourceKind === 'camera') activateSyntheticDemo();
+    else void activateLiveCamera();
+  });
+
   const photoInput = $<HTMLInputElement>('photoInput');
+  $('bSrcPhoto').addEventListener('click', () => photoInput.click());
   photoInput.addEventListener('change', () => {
     const f = photoInput.files?.[0];
     if (f) loadPhotoFile(f);
@@ -944,55 +701,14 @@ function wireEvents(): void {
     videoInput.value = '';
   });
 
-  document.querySelectorAll<HTMLButtonElement>('.sc-tabs [role="tab"]').forEach((tabBtn) => {
-    tabBtn.addEventListener('click', () => {
-      const t = tabBtn.dataset.tab as typeof activeTab;
-      if (t) selectTab(t);
-    });
-  });
-
-  document.querySelectorAll<HTMLButtonElement>('#viewSegmented button').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      setViewMode(btn.dataset.view as ViewMode);
-    });
-  });
-
-  $('bResetAll').addEventListener('click', () => {
-    if (activeTab === 'sim' && simulator) {
-      simulator.applyScenario(simulator.getConfig().scenario);
-      syncSimulatorControls();
-      flashStatus('Scene reset');
-      return;
-    }
-    const preset = findPresetById(state.presetId) ?? BUILTIN_PRESETS[0];
-    applyPreset(preset);
-  });
-
-  $('bSimPause').addEventListener('click', () => {
-    if (!simulator) return;
-    simulator.updateConfig({ paused: !simulator.getConfig().paused });
-    syncSimulatorControls();
-  });
-
-  $('bSimSplit').addEventListener('click', () => {
-    setViewMode(state.viewMode === 'split-v' ? 'enhanced' : 'split-v');
-    syncSimulatorControls();
-  });
-
-  $('bSnap').addEventListener('click', takeSnapshot);
-  $('bRec').addEventListener('click', toggleRecording);
   $('bMirrorHud').addEventListener('click', () => {
     state.mount.windshieldHudMirror = !state.mount.windshieldHudMirror;
-    syncAllControls();
+    syncControls();
     persist();
     flashStatus(state.mount.windshieldHudMirror ? 'Windshield flip on' : 'Windshield flip off');
   });
+  $('bSnap').addEventListener('click', takeSnapshot);
   $('bFull').addEventListener('click', toggleFullscreen);
-  $('bHelp').addEventListener('click', () => helpModal.classList.remove('hidden'));
-  $('bCloseHelp').addEventListener('click', () => helpModal.classList.add('hidden'));
-  helpModal.addEventListener('click', (e) => {
-    if (e.target === helpModal) helpModal.classList.add('hidden');
-  });
 
   $('bVidPlay').addEventListener('click', () => {
     if (videoEl.paused) {
@@ -1011,138 +727,7 @@ function wireEvents(): void {
     }
   });
 
-  // Setup Tab
-  $('bSrcCamera').addEventListener('click', () => activateLiveCamera());
-  $('bSrcSynthetic').addEventListener('click', () => activateSyntheticSimulator(true));
-  $('bSrcPhoto').addEventListener('click', () => photoInput.click());
-  $('bSrcVideo').addEventListener('click', () => videoInput.click());
-
-  $('bTorch').addEventListener('click', async () => {
-    const on = await cameraService.toggleTorch();
-    $('bTorch').classList.toggle('on', on);
-  });
-
-  $('bLens').addEventListener('click', async () => {
-    const devices = await cameraService.listVideoDevices();
-    if (devices.length < 2) return;
-    const currIdx = devices.findIndex((d) => d.deviceId === cameraService.getActiveDeviceId());
-    await activateLiveCamera(devices[(currIdx + 1) % devices.length].deviceId);
-  });
-
-  $<HTMLSelectElement>('selCameraDevice').addEventListener('change', (e) => {
-    const id = (e.target as HTMLSelectElement).value;
-    if (id) activateLiveCamera(id);
-  });
-
-  $<HTMLInputElement>('chkMirrorHud').addEventListener('change', (e) => {
-    state.mount.windshieldHudMirror = (e.target as HTMLInputElement).checked;
-    syncChromeState();
-    persist();
-  });
-  $<HTMLInputElement>('chkShowCorridor').addEventListener('change', (e) => {
-    state.hud.showCorridor = (e.target as HTMLInputElement).checked;
-    persist();
-  });
-  const rDim = $<HTMLInputElement>('rngOledDim');
-  rDim.addEventListener('input', () => {
-    state.hud.oledDimmer = parseFloat(rDim.value);
-    updateSliderFill(rDim);
-    $('valOledDim').textContent = `${Math.round(state.hud.oledDimmer * 100)}%`;
-    syncChromeState();
-    persist();
-  });
-  $<HTMLSelectElement>('selResTier').addEventListener('change', (e) => {
-    state.resolutionTier = Number((e.target as HTMLSelectElement).value) as ResolutionTier;
-    persist();
-  });
-  $('bFactoryReset').addEventListener('click', () => {
-    state = createDefaultState();
-    window.history.replaceState(null, '', window.location.pathname);
-    syncAllControls();
-    persist();
-    flashStatus('All settings reset');
-  });
-
-  // Safety (ADAS) Tab
-  $<HTMLInputElement>('chkAdasEnabled').addEventListener('change', (e) => {
-    state.adas.enabled = (e.target as HTMLInputElement).checked;
-    persist();
-  });
-  $<HTMLSelectElement>('selVehicleClass').addEventListener('change', (e) => {
-    state.adas.vehicleClass = (e.target as HTMLSelectElement).value as VehicleClass;
-    persist();
-  });
-  $<HTMLSelectElement>('selRoadSurface').addEventListener('change', (e) => {
-    state.adas.roadSurface = (e.target as HTMLSelectElement).value as RoadSurface;
-    persist();
-  });
-  $<HTMLInputElement>('chkVoiceAlerts').addEventListener('change', (e) => {
-    state.adas.voiceAlerts = (e.target as HTMLInputElement).checked;
-    persist();
-    if (state.adas.voiceAlerts) emergencyService.playAlertChime(false);
-  });
-  $<HTMLInputElement>('chkVruDetect').addEventListener('change', (e) => {
-    state.adas.vruDetection = (e.target as HTMLInputElement).checked;
-    if (state.adas.vruDetection && activeSourceKind !== 'synthetic') {
-      void neuralDetector.ensureLoaded();
-    }
-    persist();
-  });
-  $<HTMLInputElement>('chkRiderMode').addEventListener('change', (e) => {
-    const on = (e.target as HTMLInputElement).checked;
-    state.adas.riderMode = on;
-    if (on) {
-      state.adas.vehicleClass = 'two-wheeler';
-      state.adas.voiceAlerts = true;
-      syncAllControls();
-      flashStatus('Two-Wheeler Audio-First Mode On');
-    }
-    persist();
-  });
-  $<HTMLInputElement>('chkCrashDetect').addEventListener('change', (e) => {
-    state.adas.crashDetection = (e.target as HTMLInputElement).checked;
-    if (state.adas.crashDetection) {
-      emergencyService.startCrashSensor(state.adas.crashThresholdG, (g) => startCrashCountdown(g));
-    } else {
-      emergencyService.stopCrashSensor();
-    }
-    persist();
-  });
-  $<HTMLInputElement>('inpEmergNum').addEventListener('input', (e) => {
-    state.adas.emergencyNumber = (e.target as HTMLInputElement).value.trim() || '112';
-    persist();
-  });
-  $<HTMLInputElement>('inpIcePhone').addEventListener('input', (e) => {
-    state.adas.iceContactPhone = (e.target as HTMLInputElement).value.trim();
-    persist();
-  });
-  $<HTMLInputElement>('inpIceNotes').addEventListener('input', (e) => {
-    state.adas.iceMedicalNotes = (e.target as HTMLInputElement).value;
-    persist();
-  });
-
-  $('bTriggerSos').addEventListener('click', () => openSosDispatch(0));
-  $('bTestCrash').addEventListener('click', () => startCrashCountdown(6.2));
-  $('bSosCancel').addEventListener('click', cancelCrashCountdown);
-  $('bSosNow').addEventListener('click', () => openSosDispatch(6.2));
-  $('bCloseSos').addEventListener('click', cancelCrashCountdown);
-  $('bCopySos').addEventListener('click', async () => {
-    if (!sosCurrentPacket) return;
-    try {
-      await navigator.clipboard.writeText(buildEmergencyMessage(sosCurrentPacket));
-      flashStatus('Copied crash details');
-    } catch {
-      flashStatus('Copy blocked');
-    }
-  });
-  $('bStrobeToggle').addEventListener('click', () => {
-    $('strobeOverlay').classList.remove('hidden');
-  });
-  $('strobeOverlay').addEventListener('click', () => {
-    $('strobeOverlay').classList.add('hidden');
-  });
-
-  // Canvas Gestures
+  // Canvas Gestures (Split Drag & Tap to Collapse)
   let ptr: { id: number; x: number; y: number; draggingSplit: boolean } | null = null;
   function computeSplitFromPointer(ev: PointerEvent): number {
     const rect = glCanvas.getBoundingClientRect();
@@ -1167,23 +752,17 @@ function wireEvents(): void {
       }
     }
   });
-
   glCanvas.addEventListener('pointermove', (ev) => {
     if (!ptr || ptr.id !== ev.pointerId || !ptr.draggingSplit) return;
     state.splitPos = computeSplitFromPointer(ev);
   });
-
   glCanvas.addEventListener('pointerup', (ev) => {
     if (!ptr || ptr.id !== ev.pointerId) return;
     const dist = Math.hypot(ev.clientX - ptr.x, ev.clientY - ptr.y);
-    if (ptr.draggingSplit) {
-      persist();
-    } else if (dist < 10 && startScreen.classList.contains('hidden')) {
-      setSidecarOpen(sidecarCollapsed);
-    }
+    if (ptr.draggingSplit) persist();
+    else if (dist < 10 && startScreen.classList.contains('hidden')) setSidecarOpen(sidecarCollapsed);
     ptr = null;
   });
-
   glCanvas.addEventListener('pointercancel', () => {
     ptr = null;
   });
@@ -1191,10 +770,7 @@ function wireEvents(): void {
   // Keyboard Shortcuts
   window.addEventListener('keydown', (ev) => {
     const tag = (ev.target as HTMLElement)?.tagName;
-    if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') {
-      if (ev.key === 'Escape') (ev.target as HTMLElement).blur();
-      return;
-    }
+    if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
 
     if (ev.code === 'Space' && activeSourceKind !== 'none') {
       ev.preventDefault();
@@ -1206,50 +782,23 @@ function wireEvents(): void {
     }
 
     const k = ev.key.toLowerCase();
-    if (k >= '1' && k <= '5') {
-      const idx = Number(k) - 1;
-      if (BUILTIN_PRESETS[idx]) applyPreset(BUILTIN_PRESETS[idx]);
-    } else if (k === 'c') {
-      cycleViewMode();
-    } else if (k === 't') {
-      setSidecarOpen(sidecarCollapsed);
-    } else if (k === 'g') {
-      if (activeSourceKind !== 'synthetic') {
-        activateSyntheticSimulator(true);
-      } else {
-        setSidecarOpen(true);
-        selectTab('sim');
-      }
-    } else if (k === 'm') {
-      $('bMirrorHud').click();
-    } else if (k === 's') {
-      takeSnapshot();
-    } else if (k === 'r') {
-      toggleRecording();
-    } else if (k === 'f') {
-      toggleFullscreen();
-    } else if (ev.key === '?') {
-      helpModal.classList.toggle('hidden');
-    } else if (ev.key === 'Escape') {
-      if (!helpModal.classList.contains('hidden')) {
-        helpModal.classList.add('hidden');
-      } else if (!sidecarCollapsed) {
-        setSidecarOpen(false);
-      }
-    }
+    if (ev.key === 'ArrowRight' && activeSourceKind === 'synthetic') stepCarousel(1);
+    else if (ev.key === 'ArrowLeft' && activeSourceKind === 'synthetic') stepCarousel(-1);
+    else if (k === 'o') triggerOvertake();
+    else if (k === 'c') {
+      state.viewMode = state.viewMode === 'split-v' ? 'enhanced' : 'split-v';
+      syncControls();
+      persist();
+    } else if (k === 't') setSidecarOpen(sidecarCollapsed);
+    else if (k === 'm') $('bMirrorHud').click();
+    else if (k === 's') takeSnapshot();
+    else if (k === 'f') toggleFullscreen();
   });
 
   window.addEventListener('keyup', (ev) => {
     if (ev.code === 'Space' && holdRawPeek) {
       holdRawPeek = false;
-      if (!recorder.isRecording()) statusBadge.classList.add('hidden');
-    }
-  });
-
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && activeSourceKind === 'camera') {
-      cameraService.requestWakeLock();
-      videoEl.play().catch(() => {});
+      statusBadge.classList.add('hidden');
     }
   });
 
@@ -1260,9 +809,8 @@ function wireEvents(): void {
 }
 
 // --- Bootstrap ---
-buildQuickControls();
-buildSimulatorControls();
-syncAllControls();
+buildConditionCarousel();
+syncControls();
 wireEvents();
 
 if (engine && simulator) {

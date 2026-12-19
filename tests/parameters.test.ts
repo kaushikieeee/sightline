@@ -76,7 +76,7 @@ describe('Optical Parameter Registry', () => {
 
   it('validates all 8 streamlined 3D simulator controls and visibility meter', () => {
     expect(SIM_PARAM_DESCRIPTORS.length).toBe(8);
-    expect(SIMULATOR_PRESETS.length).toBe(6);
+    expect(SIMULATOR_PRESETS.length).toBe(5);
 
     for (const preset of SIMULATOR_PRESETS) {
       const cfg = createSimulatorConfig(preset.id);
