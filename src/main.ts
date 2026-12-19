@@ -6,6 +6,7 @@
  */
 
 import './styles/main.css';
+import { CarAudioSynth } from './adas/carAudio';
 import {
   type CrashReportPacket,
   EmergencyAndAudioService,
@@ -72,6 +73,7 @@ try {
 
 const cameraService = new CameraService();
 const emergencyService = new EmergencyAndAudioService();
+const carAudio = new CarAudioSynth();
 const neuralDetector = new NeuralVruDetector();
 
 let simulator: SyntheticFogSimulator | null = null;
@@ -92,6 +94,7 @@ let activeSpeedAssessment: SafeSpeedAssessment | null = null;
 let lastVisibilityMeters = 62;
 let lastSpeedKmh = 68;
 let lastMlTick = 0;
+let wasOvertaking = false;
 let sosCountdownTimer: number | null = null;
 let sosCurrentPacket: CrashReportPacket | null = null;
 
@@ -258,6 +261,7 @@ function activateSyntheticDemo(): void {
   if (!engine || !simulator) return;
   cameraService.stopCamera(videoEl);
   simulator.step();
+  carAudio.playAutopilotEngage();
   enterStage('synthetic', simulator.canvas);
 }
 
@@ -367,7 +371,53 @@ function renderLoop(now: number): void {
     activeVruTargets = [];
   }
 
-  renderTacticalHud(hudCanvas, glCanvas, state.hud, activeVruTargets, activeSpeedAssessment);
+  const aiPath =
+    activeSourceKind === 'synthetic' && simulator
+      ? simulator.getProjectedPathPoints(state.mount.windshieldHudMirror)
+      : [];
+  const takeoverActive = activeSourceKind === 'synthetic' && simulator ? simulator.isTakeoverActive() : false;
+
+  renderTacticalHud(
+    hudCanvas,
+    glCanvas,
+    state.hud,
+    activeVruTargets,
+    activeSpeedAssessment,
+    aiPath,
+    takeoverActive
+  );
+
+  // Authentic car turn-signal tick-tock & Autopilot banner updates while overtaking / taking over
+  if (activeSourceKind === 'synthetic' && simulator) {
+    const ov = simulator.getOvertakeStatus();
+    const banner = $('autopilotBanner');
+    if (ov.takeoverActive) {
+      banner.classList.remove('hidden');
+      banner.classList.add('takeover');
+      $('apBannerTitle').textContent = 'AUTOPILOT TAKEOVER';
+      $('apBannerSub').textContent = `${ov.reason} · Steering to lane & braking`;
+      carAudio.playIndicatorTick();
+    } else if (simulator.isOvertaking()) {
+      banner.classList.remove('hidden');
+      banner.classList.remove('takeover');
+      $('apBannerTitle').textContent = 'AI AUTOPILOT · OVERTAKING';
+      $('apBannerSub').textContent =
+        ov.phase === 'merging-back' ? 'Clear ahead · Merging safely back to lane' : 'Passing slower vehicle ahead';
+      if (ov.phase === 'pulling-out' || ov.phase === 'merging-back') {
+        carAudio.playIndicatorTick();
+      }
+      wasOvertaking = true;
+    } else {
+      banner.classList.add('hidden');
+      banner.classList.remove('takeover');
+      if (wasOvertaking) {
+        wasOvertaking = false;
+        carAudio.playAutopilotDisengage();
+      }
+    }
+  } else {
+    $('autopilotBanner').classList.add('hidden');
+  }
 
   if (now - lastUiTick >= 200) {
     lastUiTick = now;
@@ -412,23 +462,30 @@ function renderLoop(now: number): void {
       const ov = simulator.getOvertakeStatus();
       $('overtakeRow').classList.remove('hidden');
       $('overtakeAdvice').textContent = ov.reason;
-      $('bOvertake').textContent = simulator.isOvertaking() ? 'Abort' : 'Overtake';
+      $('bOvertake').textContent = ov.takeoverActive
+        ? 'Autopilot Active'
+        : simulator.isOvertaking()
+          ? 'Abort'
+          : 'Overtake';
     } else {
       $('overtakeRow').classList.add('hidden');
     }
 
     updateVruListUi(activeVruTargets);
 
+    if (activeSpeedAssessment.status === 'danger') {
+      carAudio.playCautionDing();
+    }
+
     if (state.adas.voiceAlerts) {
       const urgentVru = activeVruTargets.find((t) => t.urgent);
       if (urgentVru) {
-        emergencyService.playAlertChime(true);
+        carAudio.playTakeoverAlarm();
         emergencyService.speakAdvisory(
           `Caution, ${urgentVru.kind} ahead, ${urgentVru.distanceMeters} meters`,
           4500
         );
       } else if (activeSpeedAssessment.status === 'danger') {
-        emergencyService.playAlertChime(false);
         emergencyService.speakAdvisory(
           `Slow down. Safe max ${activeSpeedAssessment.safeMaxSpeedKmh} kilometers per hour`,
           6500
@@ -525,32 +582,32 @@ function startCrashCountdown(peakG: number): void {
   $('sosCountdownView').classList.remove('hidden');
   $('sosDispatchView').classList.add('hidden');
 
-  emergencyService.playAlertChime(true);
+  carAudio.playSosBeep();
   emergencyService.speakAdvisory('Crash impact detected. Tap cancel if you are safe.', 1000);
 
   sosCountdownTimer = window.setInterval(() => {
     remaining--;
     $('sosCountdownNum').textContent = String(Math.max(0, remaining));
     if (remaining <= 0) openSosDispatch(peakG);
-    else emergencyService.playAlertChime(true);
+    else carAudio.playSosBeep();
   }, 1000);
 }
 
 function triggerOvertake(): void {
   if (!simulator || activeSourceKind !== 'synthetic') return;
-  const started = simulator.toggleOvertake();
-  if (started) {
-    const ov = simulator.getOvertakeStatus();
-    if (!ov.safeToOvertake) {
-      flashStatus(`Warning · ${ov.reason}`, 2400);
-      emergencyService.playAlertChime(true);
-      if (state.adas.voiceAlerts) {
-        emergencyService.speakAdvisory(`Warning. ${ov.reason}`, 1500);
-      }
-    } else {
-      flashStatus('Overtaking maneuver started');
-    }
+  carAudio.unlock();
+  const res = simulator.toggleOvertake();
+  if (res.mode === 'autopilot-takeover') {
+    carAudio.playTakeoverAlarm();
+    emergencyService.speakAdvisory(
+      `Autopilot takeover. ${res.reason}. Returning to lane and braking.`,
+      1200
+    );
+  } else if (res.mode === 'started') {
+    carAudio.playAutopilotEngage();
+    flashStatus('AI Overtake engaged');
   } else {
+    carAudio.playAutopilotDisengage();
     flashStatus('Returning to lane');
   }
   syncControls();

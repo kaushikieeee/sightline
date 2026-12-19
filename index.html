@@ -26,6 +26,19 @@
 
       <div id="statusBadge" class="status-badge hidden" role="status" aria-live="polite"></div>
 
+      <!-- AI Autopilot Takeover / Active Driving Cockpit Banner -->
+      <div id="autopilotBanner" class="ap-banner hidden" role="alert" aria-live="assertive">
+        <svg class="ap-wheel" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+          <circle cx="12" cy="12" r="9"/>
+          <circle cx="12" cy="12" r="2.2"/>
+          <path d="M3.5 10.5h17M12 14.2V21"/>
+        </svg>
+        <div class="ap-copy">
+          <div class="ap-title" id="apBannerTitle">AUTOPILOT TAKEOVER</div>
+          <div class="ap-sub" id="apBannerSub">Unsafe overtake detected · Returning to lane &amp; braking</div>
+        </div>
+      </div>
+
       <button id="bOpenSidecar" type="button" class="reopen-pill hidden" aria-label="Show controls">
         <svg class="ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5">
           <rect x="2.5" y="3.5" width="15" height="13" rx="2"/>

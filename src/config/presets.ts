@@ -47,7 +47,7 @@ export const BUILTIN_PRESETS: ReadonlyArray<OpticalPreset> = [
       edge: 0.35,
       edgeOp: 0,
       edgeStyle: 0,
-      mono: 1.0,
+      mono: 0.0,
     }
   ),
   makePreset(
@@ -70,9 +70,9 @@ export const BUILTIN_PRESETS: ReadonlyArray<OpticalPreset> = [
       nr: 0.55,
       motionGate: 0.72,
       dn: 0.68,
-      edge: 0.32,
+      edge: 0.22,
       edgeStyle: 0,
-      mono: 1.0,
+      mono: 0.0,
     }
   ),
   makePreset(

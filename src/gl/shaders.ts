@@ -320,8 +320,8 @@ void main() {
     Yo = clamp(Yo * (1.0 - p_vignette * dist2 * 0.65), 0.0, 1.0);
   }
 
-  // Monochrome vs partial chroma reconstruction
-  vec3 col = Yo * mix(vec3(1.0), chroma, 0.55 * (1.0 - p_mono));
+  // Natural color vs monochrome reconstruction
+  vec3 col = Yo * mix(vec3(1.0), chroma, 0.94 * (1.0 - p_mono));
   col = clamp(col, 0.0, 1.0);
 
   // Structural Road / Lane Edge Detection (always computed for diagnostic/radar views)

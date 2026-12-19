@@ -7,6 +7,7 @@
 
 import type { SafeSpeedAssessment } from '../adas/speedPhysics';
 import type { DetectedVru } from '../adas/vruDetector';
+import type { ProjectedPathSample } from '../services/synthetic';
 import type { FrameTelemetry, HudOptions } from '../types/pipeline';
 
 export function renderTacticalHud(
@@ -14,7 +15,9 @@ export function renderTacticalHud(
   glCanvas: HTMLCanvasElement,
   hud: HudOptions,
   vruTargets: ReadonlyArray<DetectedVru> = [],
-  speedAssessment: SafeSpeedAssessment | null = null
+  speedAssessment: SafeSpeedAssessment | null = null,
+  aiPath: ReadonlyArray<ProjectedPathSample> = [],
+  takeoverActive = false
 ): void {
   const dpr = Math.min(2, window.devicePixelRatio || 1);
   const cw = Math.max(1, Math.round((hudCanvas.clientWidth || window.innerWidth) * dpr));
@@ -28,7 +31,7 @@ export function renderTacticalHud(
   if (!ctx) return;
   ctx.clearRect(0, 0, cw, ch);
 
-  const hasAdasOverlay = vruTargets.length > 0 || speedAssessment !== null;
+  const hasAdasOverlay = vruTargets.length > 0 || speedAssessment !== null || aiPath.length > 1;
   if (!hud.showReticle && !hud.showCorridor && !hud.showGrid && !hasAdasOverlay) return;
   if (!glCanvas.width || !glCanvas.height) return;
 
@@ -40,6 +43,51 @@ export function renderTacticalHud(
 
   ctx.save();
   ctx.lineWidth = Math.max(1, 1 * dpr);
+
+  // Curved AI Autopilot Driving Path Ribbon (pure monochrome white translucent corridor)
+  if (aiPath.length >= 2) {
+    ctx.beginPath();
+    ctx.moveTo(x0 + aiPath[0].leftX * dw, y0 + aiPath[0].y * dh);
+    for (let i = 1; i < aiPath.length; i++) {
+      ctx.lineTo(x0 + aiPath[i].leftX * dw, y0 + aiPath[i].y * dh);
+    }
+    for (let i = aiPath.length - 1; i >= 0; i--) {
+      ctx.lineTo(x0 + aiPath[i].rightX * dw, y0 + aiPath[i].y * dh);
+    }
+    ctx.closePath();
+
+    const grad = ctx.createLinearGradient(0, y0 + aiPath[0].y * dh, 0, y0 + aiPath[aiPath.length - 1].y * dh);
+    grad.addColorStop(0, takeoverActive ? 'rgba(255, 255, 255, 0.28)' : 'rgba(255, 255, 255, 0.14)');
+    grad.addColorStop(1, 'rgba(255, 255, 255, 0.01)');
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    // Crisp monochrome corridor rails
+    ctx.strokeStyle = takeoverActive ? 'rgba(255, 255, 255, 0.92)' : 'rgba(255, 255, 255, 0.50)';
+    ctx.lineWidth = (takeoverActive ? 2.2 : 1.35) * dpr;
+    ctx.beginPath();
+    ctx.moveTo(x0 + aiPath[0].leftX * dw, y0 + aiPath[0].y * dh);
+    for (let i = 1; i < aiPath.length; i++) {
+      ctx.lineTo(x0 + aiPath[i].leftX * dw, y0 + aiPath[i].y * dh);
+    }
+    ctx.moveTo(x0 + aiPath[0].rightX * dw, y0 + aiPath[0].y * dh);
+    for (let i = 1; i < aiPath.length; i++) {
+      ctx.lineTo(x0 + aiPath[i].rightX * dw, y0 + aiPath[i].y * dh);
+    }
+    ctx.stroke();
+
+    // Center AI trajectory dashed spine
+    ctx.strokeStyle = takeoverActive ? 'rgba(255, 255, 255, 0.85)' : 'rgba(255, 255, 255, 0.28)';
+    ctx.lineWidth = 1.1 * dpr;
+    ctx.setLineDash([6 * dpr, 7 * dpr]);
+    ctx.beginPath();
+    ctx.moveTo(x0 + aiPath[0].centerX * dw, y0 + aiPath[0].y * dh);
+    for (let i = 1; i < aiPath.length; i++) {
+      ctx.lineTo(x0 + aiPath[i].centerX * dw, y0 + aiPath[i].y * dh);
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
 
   if (hud.showGrid) {
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';

@@ -20,13 +20,22 @@ export interface SimulatorPreset {
 
 export interface OvertakeStatus {
   /** Active ego maneuver phase. */
-  phase: 'cruising' | 'pulling-out' | 'passing' | 'merging-back';
+  phase: 'cruising' | 'pulling-out' | 'passing' | 'merging-back' | 'autopilot-takeover';
   /** Whether overtaking right now is safe given fog visibility, oncoming traffic, and road curves. */
   safeToOvertake: boolean;
+  /** True while AI Autopilot is actively counter-steering & braking after an unsafe overtake. */
+  takeoverActive: boolean;
   /** Plain-English ADAS overtaking advisory. */
   reason: string;
   /** Distance to nearest oncoming vehicle in meters (null if none). */
   oncomingDistMeters: number | null;
+}
+
+export interface ProjectedPathSample {
+  leftX: number;
+  rightX: number;
+  centerX: number;
+  y: number;
 }
 
 export const SIMULATOR_PRESETS: ReadonlyArray<SimulatorPreset> = [
@@ -418,10 +427,11 @@ void main() {
   float camBaseY = roadElevY(uDist);
   float camSlopeY = (roadElevY(uDist + 1.0) - roadElevY(uDist));
 
-  // Neutral photographic fog veil & atmospheric sky dome
-  vec3 airCol = mix(vec3(0.055, 0.06, 0.07), vec3(0.91, 0.92, 0.93), uAirlight);
-  vec3 skyZenith = mix(vec3(0.010, 0.013, 0.018), vec3(0.50, 0.53, 0.57), uDaylight);
-  vec3 skyHorizon = mix(skyZenith, airCol, clamp(0.48 + uFogDensity * 0.52, 0.0, 1.0));
+  // Rich photographic atmospheric sky & twilight/mist color palette
+  vec3 airCol = mix(vec3(0.045, 0.055, 0.082), vec3(0.84, 0.88, 0.92), uAirlight);
+  vec3 skyZenith = mix(vec3(0.015, 0.025, 0.062), vec3(0.32, 0.44, 0.58), uDaylight);
+  vec3 nightCityGlow = vec3(0.22, 0.14, 0.08) * (1.0 - uDaylight) * exp(-abs(sc.x) * 1.4);
+  vec3 skyHorizon = mix(skyZenith + nightCityGlow, airCol, clamp(0.46 + uFogDensity * 0.54, 0.0, 1.0));
 
   float horizonY = clamp(0.045 + camSlopeY * 0.38 + bob * 0.75 - uAccelPitch * 0.015, -0.18, 0.24);
 
@@ -431,19 +441,19 @@ void main() {
   float cloudFbm = fbm(vec2(sc.x * 2.0 + uTime * 0.018, sc.y * 4.4 + 1.5));
   col = mix(col, mix(col * 0.78, airCol, 0.46), cloudFbm * 0.38 * (1.0 - skyT * 0.5));
 
-  // 2. DISTANT MOUNTAIN RIDGES & HORIZON FOREST
+  // 2. DISTANT BLUE-SLATE MOUNTAIN RIDGES & LUSH EVERGREEN HORIZON FOREST
   float panShift = camSlopeX * 2.6 + uDist * 0.0007;
   float farRidge = horizonY + 0.042 + 0.095 * fbm(vec2(sc.x * 2.2 + panShift * 0.35, 2.7)) - 0.022;
   if (sc.y < farRidge && sc.y >= horizonY - 0.012) {
     float tFar = fogTransmittance(165.0, sc, 12.0);
-    vec3 ridgeCol = mix(vec3(0.025, 0.029, 0.036), vec3(0.13, 0.14, 0.15), uDaylight);
+    vec3 ridgeCol = mix(vec3(0.025, 0.036, 0.058), vec3(0.16, 0.21, 0.28), uDaylight);
     col = mix(airCol, ridgeCol, tFar);
   }
   float pineNoise = vnoise(vec2(sc.x * 54.0 + panShift * 3.2, 1.4));
   float nearTrees = horizonY + 0.016 + 0.044 * fbm(vec2(sc.x * 8.6 + panShift * 1.05, 5.9)) + 0.015 * pineNoise;
   if (sc.y < nearTrees && sc.y >= horizonY - 0.015) {
     float tTree = fogTransmittance(78.0, sc, 5.0);
-    vec3 treeCol = mix(vec3(0.012, 0.015, 0.017), vec3(0.08, 0.09, 0.085), uDaylight);
+    vec3 treeCol = mix(vec3(0.012, 0.024, 0.018), vec3(0.055, 0.125, 0.072), uDaylight);
     col = mix(airCol, treeCol, tTree);
   }
 
@@ -475,12 +485,11 @@ void main() {
     float wetness = uWet * smoothstep(0.22, 0.72, puddleNoise + uWet * 0.40);
     asphaltRoughJitter = (microGrain - 0.5) * 0.018;
 
-    // Roadside earth/grass embankment
-    vec3 shoulderCol = mix(vec3(0.022, 0.024, 0.022), vec3(0.145, 0.155, 0.14), uDaylight);
+    // Mossy green roadside embankment & cool slate-blue wet tarmac
+    vec3 shoulderCol = mix(vec3(0.018, 0.030, 0.020), vec3(0.095, 0.148, 0.078), uDaylight);
     shoulderCol *= 0.68 + 0.58 * macroGrain;
 
-    // Textured asphalt with aggregate grain & subtle longitudinal tar cracks
-    vec3 tarmacCol = mix(vec3(0.020, 0.021, 0.024), vec3(0.135, 0.140, 0.146), uDaylight);
+    vec3 tarmacCol = mix(vec3(0.020, 0.024, 0.032), vec3(0.115, 0.126, 0.142), uDaylight);
     tarmacCol *= (0.76 + 0.24 * microGrain + 0.12 * fineGrain) * (1.0 - wetness * 0.38);
 
     // Subtle dark asphalt tar crack seam along lane joints
@@ -493,57 +502,62 @@ void main() {
     tarmacCol *= 1.0 - tireTrack * 0.18;
 
     // Wet sky puddle mirror reflection broken up by asphalt micro-texture
-    float puddleFresnel = mix(0.22, 0.68, smoothstep(8.0, 95.0, dz));
-    tarmacCol = mix(tarmacCol, skyHorizon * (0.62 + 0.18 * microGrain), wetness * puddleFresnel * 0.65);
+    float puddleFresnel = mix(0.24, 0.72, smoothstep(8.0, 95.0, dz));
+    tarmacCol = mix(tarmacCol, skyHorizon * (0.65 + 0.18 * microGrain), wetness * puddleFresnel * 0.68);
 
-    // Painted Road Markings
-    float mark = 0.0;
-    float paintWear = 0.78 + 0.22 * vnoise(vec2(worldX * 3.2, wz * 0.45));
+    // Painted Road Markings (Crisp White outer/lane lines + Highway Yellow Centerlines!)
+    float whiteMark = 0.0;
+    float yellowMark = 0.0;
+    float paintWear = 0.80 + 0.20 * vnoise(vec2(worldX * 3.2, wz * 0.45));
     float edgeDist = min(abs(worldX + (halfRoad - 0.26)), abs(worldX - (halfRoad - 0.26)));
-    mark = max(mark, smoothstep(0.11 + pxMeters, 0.035, edgeDist));
+    whiteMark = max(whiteMark, smoothstep(0.11 + pxMeters, 0.035, edgeDist));
 
     if (uLanes > 2.5) {
       float dblC = min(abs(worldX - 0.14), abs(worldX + 0.14));
-      mark = max(mark, smoothstep(0.085 + pxMeters, 0.028, dblC));
+      yellowMark = max(yellowMark, smoothstep(0.085 + pxMeters, 0.028, dblC));
     } else {
       float dash2 = smoothstep(0.48, 0.52, fract(wz / 10.5)) * (1.0 - smoothstep(0.84, 0.88, fract(wz / 10.5)));
-      mark = max(mark, dash2 * smoothstep(0.09 + pxMeters, 0.028, abs(worldX)));
+      yellowMark = max(yellowMark, dash2 * smoothstep(0.095 + pxMeters, 0.028, abs(worldX)));
     }
 
     float dash = smoothstep(0.46, 0.50, fract(wz / 11.0)) * (1.0 - smoothstep(0.84, 0.88, fract(wz / 11.0)));
     if (uLanes > 3.5) {
-      mark = max(mark, dash * smoothstep(0.08 + pxMeters, 0.025, min(abs(worldX - laneW), abs(worldX + laneW))));
+      whiteMark = max(whiteMark, dash * smoothstep(0.08 + pxMeters, 0.025, min(abs(worldX - laneW), abs(worldX + laneW))));
     }
     if (uLanes > 5.5) {
-      mark = max(mark, dash * smoothstep(0.08 + pxMeters, 0.025, min(abs(worldX - laneW * 2.0), abs(worldX + laneW * 2.0))));
+      whiteMark = max(whiteMark, dash * smoothstep(0.08 + pxMeters, 0.025, min(abs(worldX - laneW * 2.0), abs(worldX + laneW * 2.0))));
     }
 
-    // Reflective cat's-eye studs
+    float mark = max(whiteMark, yellowMark);
+
+    // Reflective amber/white cat's-eye road studs
     float studGlow = 0.0;
     if (uFurniture > 0.5) {
       float studZ = abs(fract(wz / 14.0) - 0.5) * 14.0;
       float studX = min(min(abs(worldX), abs(worldX - (halfRoad - 0.26))), abs(worldX + (halfRoad - 0.26)));
       if (uLanes > 3.5) studX = min(studX, min(abs(worldX - laneW), abs(worldX + laneW)));
       studGlow = smoothstep(0.14 + pxMeters, 0.02, studX) * smoothstep(0.28 + pxMeters, 0.04, studZ);
-      studGlow *= (0.42 + 0.95 * uHeadlight) * exp(-dz * 0.021);
+      studGlow *= (0.45 + 0.95 * uHeadlight) * exp(-dz * 0.021);
     }
 
-    vec3 paintCol = mix(vec3(0.56), vec3(0.96), uDaylight) * paintWear;
-    tarmacCol = mix(tarmacCol, paintCol, mark * 0.92);
-    tarmacCol += vec3(0.98) * studGlow * 0.9;
+    vec3 whitePaint = mix(vec3(0.58, 0.60, 0.64), vec3(0.96, 0.97, 0.98), uDaylight) * paintWear;
+    vec3 yellowPaint = mix(vec3(0.68, 0.48, 0.08), vec3(0.98, 0.78, 0.14), uDaylight) * paintWear;
+    tarmacCol = mix(tarmacCol, whitePaint, whiteMark * 0.92);
+    tarmacCol = mix(tarmacCol, yellowPaint, yellowMark * 0.94);
+    tarmacCol += vec3(1.0, 0.86, 0.48) * studGlow * 0.92;
 
-    // Own vehicle forward dual low-beam headlight cones on asphalt
+    // Own vehicle warm-white dual low-beam headlight cones on asphalt
     float beamL = exp(-pow((worldX - (egoLaneOffset - 0.7)) / (2.5 + dz * 0.14), 2.0));
     float beamR = exp(-pow((worldX - (egoLaneOffset + 0.7)) / (2.5 + dz * 0.14), 2.0));
     float beamDepth = exp(-dz * 0.028) * smoothstep(1.8, 6.0, dz);
-    tarmacCol += (vec3(0.24) + vec3(0.45) * mark) * (beamL + beamR) * 0.65 * beamDepth * uHeadlight * (1.22 - uDaylight * 0.65);
+    tarmacCol += (vec3(0.24, 0.25, 0.27) + vec3(0.45, 0.46, 0.48) * mark) * (beamL + beamR) * 0.65 * beamDepth * uHeadlight * (1.22 - uDaylight * 0.65);
 
-    // Overhead streetlamp reflections on wet & dry asphalt
+    // Warm Golden-Amber Sodium Streetlamp pools on wet & dry asphalt
     if (uStreetlamps > 0.01) {
       float lampSpacing = 44.0;
       float lampPhaseZ = (fract(wz / lampSpacing) - 0.5) * lampSpacing;
       float lampPool = exp(-(lampPhaseZ * lampPhaseZ) / 60.0) * exp(-(worldX * worldX) / (halfRoad * halfRoad * 1.35));
-      tarmacCol += vec3(0.26 + 0.46 * wetness * (0.7 + 0.6 * microGrain)) * lampPool * uStreetlamps * (1.15 - uDaylight * 0.55);
+      tarmacCol += vec3(1.0, 0.68, 0.30) * (0.24 + 0.48 * wetness * (0.7 + 0.6 * microGrain)) * lampPool * uStreetlamps * (1.2 - uDaylight * 0.55);
     }
 
     float roadMask = 1.0 - smoothstep(halfRoad - pxMeters, halfRoad + pxMeters * 2.0, abs(worldX));
@@ -588,7 +602,9 @@ void main() {
           bool inFoliage = hFrac > 0.14 && abs(pr.x) < tiers * treeH;
           bool inTrunk = hFrac <= 0.22 && abs(pr.x) < trunkW;
           if (inFoliage || inTrunk) {
-            vec3 foliageCol = mix(vec3(0.012, 0.015, 0.013), vec3(0.075, 0.088, 0.078), uDaylight);
+            vec3 foliageCol = inTrunk
+              ? mix(vec3(0.03, 0.022, 0.016), vec3(0.16, 0.11, 0.07), uDaylight)
+              : mix(vec3(0.012, 0.028, 0.016), vec3(0.055, 0.145, 0.068), uDaylight);
             foliageCol *= 0.72 + 0.45 * (pr.x / max(0.001, tiers * treeH) + 0.5);
             col = mix(airCol, foliageCol, tTr);
           }
@@ -646,7 +662,7 @@ void main() {
           if (sdRoundBox(sc - chC, chHalf, 0.03 * scale) < 0.0) {
             vec2 lp = (sc - chC) / max(vec2(0.001), chHalf);
             float chev = step(abs(lp.x * sgn - abs(lp.y) * 0.85 + 0.2), 0.28);
-            vec3 chCol = mix(vec3(0.08), vec3(0.96), chev) * (0.45 + 0.75 * uHeadlight);
+            vec3 chCol = mix(vec3(0.06), vec3(0.98, 0.78, 0.08), chev) * (0.5 + 0.75 * uHeadlight);
             col = mix(airCol, chCol, tPost);
           }
         }
@@ -686,12 +702,12 @@ void main() {
         float sdS = sdRoundBox(sc - signC, signHalf, 0.06 * scale);
         if (sdS < 0.0) {
           float border = smoothstep(-0.14 * scale, -0.04 * scale, sdS);
-          vec3 signCol = mix(vec3(0.09), vec3(0.28), uDaylight);
-          signCol = mix(signCol, vec3(0.9), border * 0.85);
+          vec3 signCol = mix(vec3(0.02, 0.14, 0.08), vec3(0.04, 0.38, 0.20), uDaylight);
+          signCol = mix(signCol, vec3(0.95), border * 0.88);
           vec2 ls = (sc - signC) / max(vec2(0.001), signHalf);
           float txt = step(abs(ls.y - 0.22), 0.14) * step(abs(ls.x), 0.68)
                     + step(abs(ls.y + 0.22), 0.11) * step(abs(ls.x + 0.14), 0.42);
-          signCol = mix(signCol, vec3(0.95), clamp(txt, 0.0, 1.0) * 0.72);
+          signCol = mix(signCol, vec3(0.96), clamp(txt, 0.0, 1.0) * 0.78);
           col = mix(airCol, signCol, tLamp);
         }
       }
@@ -720,8 +736,8 @@ void main() {
           float coneDx = abs(dBulb.x) / max(0.012, -dBulb.y + 0.03);
           float cone = smoothstep(1.15, 0.12, coneDx) * smoothstep(0.01, -0.018, dBulb.y) * smoothstep(-haloR * 2.4, -0.01, dBulb.y);
           float halo = exp(-dLen / haloR) * (0.28 + 0.68 * uFogDensity);
-          float energy = uStreetlamps * (1.05 - uDaylight * 0.45) * (0.24 + 0.76 * tLamp);
-          col += vec3(0.96, 0.97, 1.0) * (core * 1.15 + halo * 0.42 + cone * 0.24 * uFogDensity) * energy;
+          float energy = uStreetlamps * (1.08 - uDaylight * 0.45) * (0.24 + 0.76 * tLamp);
+          col += vec3(1.0, 0.74, 0.36) * (core * 1.2 + halo * 0.44 + cone * 0.26 * uFogDensity) * energy;
         }
       }
     }
@@ -820,9 +836,12 @@ void main() {
       if (min(dLower, dGreen) < 0.0) {
         bodyMask = 1.0;
         float vGrad = clamp((pRel.y / max(0.001, vehH * scale)), 0.0, 1.0);
-        bodyShade = mix(vec3(0.04), vec3(0.26), uDaylight) * (0.72 + 0.48 * vGrad);
-        // Subtle sky reflection on trunk deck & roof
-        if (abs(pRel.y - 0.92 * scale) < 0.06 * scale) bodyShade += skyHorizon * 0.14;
+        // Realistic distinct metallic car paint colors (burgundy, midnight blue, silver, slate)
+        vec3 paintTint = isPasser
+          ? vec3(0.55, 0.12, 0.14)
+          : (i == 1 ? vec3(0.14, 0.22, 0.34) : vec3(0.32, 0.35, 0.38));
+        bodyShade = mix(paintTint * 0.28, paintTint, uDaylight) * (0.72 + 0.48 * vGrad);
+        if (abs(pRel.y - 0.92 * scale) < 0.06 * scale) bodyShade += skyHorizon * 0.16;
         float dGlass = sdTrapezoid(pRel - vec2(0.0, 1.15) * scale, vehW * 0.36 * scale, vehW * 0.26 * scale, 0.18 * scale);
         if (dGlass < 0.0) {
           bodyShade = mix(vec3(0.015), vec3(0.09), uDaylight) + skyHorizon * 0.14;
@@ -893,8 +912,8 @@ void main() {
     float flareL = exp(-abs(sc.y - hlL.y) / max(0.002, 0.055 * scale)) * exp(-abs(sc.x - hlL.x) / max(0.04, 2.3 * scale));
     float flareR = exp(-abs(sc.y - hlR.y) / max(0.002, 0.055 * scale)) * exp(-abs(sc.x - hlR.x) / max(0.04, 2.3 * scale));
 
-    float nightBoost = mix(1.38, 0.54, uDaylight);
-    col += vec3(0.98, 0.99, 1.0) * (beamCore * 1.48 + beamHalo * 0.64 + (flareL + flareR) * 0.34) * nightBoost * (0.28 + 0.72 * tOnc);
+    float nightBoost = mix(1.42, 0.56, uDaylight);
+    col += vec3(0.84, 0.93, 1.0) * (beamCore * 1.48 + beamHalo * 0.64 + (flareL + flareR) * 0.34) * nightBoost * (0.28 + 0.72 * tOnc);
 
     if (wetSpecAccumulator > 0.02 && sc.y < baseC.y) {
       float dy = baseC.y - sc.y;
@@ -902,7 +921,7 @@ void main() {
       float sxJ = sc.x + asphaltRoughJitter * 1.4;
       float refl = (exp(-pow((sxJ - hlL.x) / wStreak, 2.0)) + exp(-pow((sxJ - hlR.x) / wStreak, 2.0)))
                  * exp(-dy * 7.2) * wetSpecAccumulator * nightBoost;
-      col += vec3(0.96, 0.98, 1.0) * refl * 0.76 * (0.3 + 0.7 * tOnc);
+      col += vec3(0.84, 0.93, 1.0) * refl * 0.78 * (0.3 + 0.7 * tOnc);
     }
   }
 
@@ -947,7 +966,7 @@ void main() {
         float coneW = mix(0.22, 0.045, hFrac) * cScale;
         if (pr.y >= 0.0 && pr.y <= 0.85 * cScale && abs(pr.x) < coneW) {
           float band = step(0.44, hFrac) * step(hFrac, 0.68);
-          vec3 coneCol = mix(vec3(0.24), vec3(0.96), band);
+          vec3 coneCol = mix(vec3(0.96, 0.36, 0.06), vec3(0.98), band);
           col = mix(airCol, coneCol, fogTransmittance(cdz, sc, 0.3));
         }
       }
@@ -1065,9 +1084,13 @@ export class SyntheticFogSimulator {
   private simTime = 0;
   private simDist = 0;
 
-  // Interactive ego overtaking maneuver state
+  // Interactive ego overtaking & AI Autopilot Takeover state
   private overtakeTimer = -1; // -1 = cruising, >= 0 active maneuver seconds
   private readonly overtakeDuration = 6.4;
+  private takeoverTimer = -1; // >= 0 while AI Autopilot actively intervenes & counter-steers!
+  private readonly takeoverDuration = 3.2;
+  private takeoverStartShift = 0;
+  private takeoverReason = '';
   private overtakeShift = 0;
   private cameraRoll = 0;
   private accelPitch = 0;
@@ -1136,6 +1159,7 @@ export class SyntheticFogSimulator {
     this.config = createSimulatorConfig(scenario);
     this.config.paused = paused;
     this.overtakeTimer = -1;
+    this.takeoverTimer = -1;
     this.overtakeShift = 0;
     return this.getConfig();
   }
@@ -1145,27 +1169,55 @@ export class SyntheticFogSimulator {
     return this.getConfig();
   }
 
-  /** Initiates or aborts an interactive overtaking lane-change maneuver. */
-  public toggleOvertake(): boolean {
+  /**
+   * Initiates an overtaking maneuver.
+   * If overtaking is unsafe (oncoming car / dense blind fog / blind curve),
+   * triggers an automatic AI AUTOPILOT TAKEOVER that counter-steers back to the safe lane and brakes!
+   */
+  public toggleOvertake(): { mode: 'started' | 'aborted' | 'autopilot-takeover'; reason: string } {
+    if (this.takeoverTimer >= 0) {
+      return { mode: 'autopilot-takeover', reason: this.takeoverReason };
+    }
     if (this.overtakeTimer >= 0) {
-      // Abort maneuver smoothly by jumping to merge-back phase
       if (this.overtakeTimer < this.overtakeDuration * 0.72) {
         this.overtakeTimer = this.overtakeDuration * 0.72;
       }
-      return false;
+      return { mode: 'aborted', reason: 'Returning to lane' };
     }
+
+    const status = this.getOvertakeStatus();
+    if (!status.safeToOvertake) {
+      // Begin brief unsafe drift, then Autopilot immediately seizes steering & brakes!
+      this.takeoverTimer = 0;
+      this.takeoverStartShift = this.overtakeShift;
+      this.takeoverReason = status.reason;
+      return { mode: 'autopilot-takeover', reason: status.reason };
+    }
+
     this.overtakeTimer = 0;
-    return true;
+    return { mode: 'started', reason: 'AI Overtake engaged' };
   }
 
   public isOvertaking(): boolean {
     return this.overtakeTimer >= 0;
   }
 
-  /** Computes effective instantaneous speed (including acceleration surge while overtaking). */
+  public isTakeoverActive(): boolean {
+    return this.takeoverTimer >= 0;
+  }
+
+  /** Computes effective instantaneous speed (surge while overtaking, active braking during Autopilot Takeover). */
   public getEffectiveSpeedKmh(): number {
     if (this.config.paused) return 0;
-    const surge = this.overtakeTimer >= 0 ? Math.sin((this.overtakeTimer / this.overtakeDuration) * Math.PI) * 24 : 0;
+    if (this.takeoverTimer >= 0) {
+      const f = Math.min(1, this.takeoverTimer / this.takeoverDuration);
+      const brakeDrop = Math.sin(f * Math.PI) * 28;
+      return Math.max(22, Math.round(this.config.speedKmh - brakeDrop));
+    }
+    const surge =
+      this.overtakeTimer >= 0
+        ? Math.sin((this.overtakeTimer / this.overtakeDuration) * Math.PI) * 24
+        : 0;
     return Math.round(this.config.speedKmh + surge);
   }
 
@@ -1186,18 +1238,28 @@ export class SyntheticFogSimulator {
       if (minOncoming === null || dz < minOncoming) minOncoming = Math.round(dz);
     }
 
+    if (this.takeoverTimer >= 0) {
+      return {
+        phase: 'autopilot-takeover',
+        safeToOvertake: false,
+        takeoverActive: true,
+        reason: this.takeoverReason || 'Unsafe overtake — Autopilot intervening',
+        oncomingDistMeters: minOncoming,
+      };
+    }
+
     let phase: OvertakeStatus['phase'] = 'cruising';
     if (this.overtakeTimer >= 0) {
       const f = this.overtakeTimer / this.overtakeDuration;
       phase = f < 0.25 ? 'pulling-out' : f < 0.72 ? 'passing' : 'merging-back';
     }
 
-    // Passing on a 2-lane road puts you directly in oncoming traffic lane
     const twoLane = c.lanes <= 2;
-    if (twoLane && minOncoming !== null && minOncoming < 95) {
+    if (twoLane && minOncoming !== null && minOncoming < 105) {
       return {
         phase,
         safeToOvertake: false,
+        takeoverActive: false,
         reason: `Do not overtake · Oncoming car ${minOncoming} m`,
         oncomingDistMeters: minOncoming,
       };
@@ -1206,6 +1268,7 @@ export class SyntheticFogSimulator {
       return {
         phase,
         safeToOvertake: false,
+        takeoverActive: false,
         reason: `Blind overtake risk · Only ${visMeters} m visibility`,
         oncomingDistMeters: minOncoming,
       };
@@ -1214,6 +1277,7 @@ export class SyntheticFogSimulator {
       return {
         phase,
         safeToOvertake: false,
+        takeoverActive: false,
         reason: 'No passing · Blind curve ahead',
         oncomingDistMeters: minOncoming,
       };
@@ -1221,7 +1285,8 @@ export class SyntheticFogSimulator {
     return {
       phase,
       safeToOvertake: true,
-      reason: phase === 'cruising' ? 'Clear to overtake' : 'Overtaking in progress',
+      takeoverActive: false,
+      reason: phase === 'cruising' ? 'Clear to overtake' : 'AI Overtake active',
       oncomingDistMeters: minOncoming,
     };
   }
@@ -1235,8 +1300,33 @@ export class SyntheticFogSimulator {
       const effSpeed = this.getEffectiveSpeedKmh();
       this.simDist += (effSpeed / 3.6) * dt;
 
-      // Update smooth S-curve overtaking lateral displacement & steering roll
-      if (this.overtakeTimer >= 0) {
+      // Update smooth S-curve overtaking or automatic AI Autopilot Takeover counter-steer + braking
+      if (this.takeoverTimer >= 0) {
+        this.takeoverTimer += dt;
+        const f = this.takeoverTimer / this.takeoverDuration;
+        if (f >= 1.0) {
+          this.takeoverTimer = -1;
+          this.overtakeShift = 0;
+          this.accelPitch = 0;
+        } else {
+          // 0..0.18: brief driver drift toward passing lane -> 0.18..0.62: Autopilot counter-steers firmly back!
+          const driftDir = this.config.lanes > 2.5 ? 1.55 : -1.65;
+          const prevShift = this.overtakeShift;
+          if (f < 0.18) {
+            const t = f / 0.18;
+            this.overtakeShift = this.takeoverStartShift + driftDir * (t * t * (3 - 2 * t));
+          } else {
+            const t = Math.min(1, (f - 0.18) / 0.44);
+            const ease = t * t * (3 - 2 * t);
+            this.overtakeShift = (this.takeoverStartShift + driftDir) * (1 - ease);
+          }
+          const latVel = (this.overtakeShift - prevShift) / Math.max(0.008, dt);
+          this.cameraRoll =
+            this.cameraRoll * 0.8 + Math.max(-0.055, Math.min(0.055, -latVel * 0.008)) * 0.2;
+          // Nose-dive braking pitch while Autopilot slows the vehicle
+          this.accelPitch = -Math.sin(Math.min(1, f * 1.25) * Math.PI) * 1.15;
+        }
+      } else if (this.overtakeTimer >= 0) {
         this.overtakeTimer += dt;
         const f = this.overtakeTimer / this.overtakeDuration;
         if (f >= 1.0) {
@@ -1436,5 +1526,61 @@ export class SyntheticFogSimulator {
 
     targets.sort((a, b) => a.distanceMeters - b.distanceMeters);
     return targets.slice(0, 5);
+  }
+
+  /**
+   * Projects curved AI Autopilot lane-guidance path ribbons ahead along the 3D highway spline.
+   */
+  public getProjectedPathPoints(mirrorX = false): ProjectedPathSample[] {
+    const c = this.config;
+    const aspect = this.canvas.width / Math.max(1, this.canvas.height);
+    const roadCenterX = (wz: number) =>
+      c.curvature * (Math.sin(wz * 0.016) * 13.0 + Math.cos(wz * 0.0062) * 19.0);
+    const roadElevY = (wz: number) =>
+      c.hills * (Math.sin(wz * 0.013) * 1.85 + Math.cos(wz * 0.0075) * 1.15);
+
+    const speedNorm = this.simDist > 0 ? 1 : 0;
+    const bob =
+      (Math.sin(this.simTime * 11.2) * 0.0013 + Math.sin(this.simTime * 3.6) * 0.0018) * speedNorm;
+    const camH = c.cameraHeight + bob;
+    const laneW = 3.55;
+    const halfRoad = c.lanes * 0.5 * laneW;
+    const egoBase = c.lanes > 2.5 ? laneW * 0.5 : laneW * 0.48;
+    const egoLaneOffset = egoBase + c.lanePosition * (halfRoad - 1.2) + this.overtakeShift;
+
+    const camBaseX = roadCenterX(this.simDist) + egoLaneOffset;
+    const camSlopeX = roadCenterX(this.simDist + 1.0) - roadCenterX(this.simDist);
+    const camBaseY = roadElevY(this.simDist);
+    const camSlopeY = roadElevY(this.simDist + 1.0) - roadElevY(this.simDist);
+    const horizonY = Math.min(
+      0.24,
+      Math.max(-0.18, 0.045 + camSlopeY * 0.38 + bob * 0.75 - this.accelPitch * 0.015)
+    );
+    const cr = Math.cos(-this.cameraRoll);
+    const sr = Math.sin(-this.cameraRoll);
+
+    const proj = (latX: number, dz: number): [number, number] => {
+      const wz = this.simDist + dz;
+      const rx = roadCenterX(wz) - camBaseX - camSlopeX * dz;
+      const ry = roadElevY(wz) - camBaseY - camSlopeY * dz;
+      const sx0 = (rx + latX) / (dz * c.cameraFov);
+      const sy0 = horizonY + (ry - camH) / (dz * c.cameraFov);
+      const sx = cr * sx0 - sr * sy0;
+      const sy = sr * sx0 + cr * sy0;
+      let u = sx / aspect + 0.5;
+      if (mirrorX) u = 1 - u;
+      return [u, 0.5 - sy];
+    };
+
+    const samples: ProjectedPathSample[] = [];
+    const targetLaneX = this.overtakeTimer >= 0 ? egoBase + this.overtakeShift : egoBase;
+    for (let i = 0; i < 10; i++) {
+      const dz = 6 + i * 5.2;
+      const [lx, y] = proj(targetLaneX - 1.05, dz);
+      const [rx] = proj(targetLaneX + 1.05, dz);
+      const [cx] = proj(targetLaneX, dz);
+      samples.push({ leftX: lx, rightX: rx, centerX: cx, y });
+    }
+    return samples;
   }
 }
