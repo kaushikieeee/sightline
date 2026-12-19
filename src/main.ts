@@ -1,12 +1,13 @@
 /**
- * @fileoverview Focused Judge-Demo Sightline controller wiring the Condition Carousel,
- * single-glance Sidecar, WebGL fog clearing, interactive 3D overtaking + Safe-Overtake ADAS,
- * dual 3D/COCO-SSD object detection, and Golden-Hour Crash SOS.
+ * @fileoverview Sightline ADAS Cockpit controller:
+ * Transparent Always-On-Display Tesla-style HUD, LibreCorsa-inspired telemetry tokens,
+ * continuous 3D road traffic, Vision + GPS speed-limit detection, turn-signal indicators + ticking audio,
+ * dual left/right overtake buttons with live safety hints, and Golden-Hour Crash SOS.
  * @author Kaushik S <https://kaushikieee.dev>
  */
 
 import './styles/main.css';
-import { CarAudioSynth } from './adas/carAudio';
+import { CarAudioSynth, type TickStyle } from './adas/carAudio';
 import {
   type CrashReportPacket,
   EmergencyAndAudioService,
@@ -20,6 +21,7 @@ import {
   estimateCameraVisibilityMeters,
   evaluateSafeSpeed,
 } from './adas/speedPhysics';
+import { GpsSpeedLimitService, SpeedSignReader } from './adas/speedLimit';
 import { type DetectedVru, NeuralVruDetector } from './adas/vruDetector';
 import { BUILTIN_PRESETS, findPresetById } from './config/presets';
 import { computeVisibilityMeters } from './config/simulatorParams';
@@ -35,6 +37,7 @@ import type {
   ViewMode,
 } from './types/pipeline';
 import { renderTacticalHud } from './ui/hud';
+import { renderTopDown } from './ui/topdown';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T =>
   document.getElementById(id) as T;
@@ -54,9 +57,11 @@ state.adas.enabled = true;
 // --- Core DOM ---
 const glCanvas = $<HTMLCanvasElement>('cv');
 const hudCanvas = $<HTMLCanvasElement>('hudCv');
+const topDownCanvas = $<HTMLCanvasElement>('topDownCv');
 const videoEl = $<HTMLVideoElement>('vid');
 const sidecar = $('sidecar');
 const bOpenSidecar = $('bOpenSidecar');
+const bottomDock = $('bottomDock');
 const conditionCarousel = $('conditionCarousel');
 const startScreen = $('startScreen');
 const launchErr = $('launchErr');
@@ -75,6 +80,8 @@ const cameraService = new CameraService();
 const emergencyService = new EmergencyAndAudioService();
 const carAudio = new CarAudioSynth();
 const neuralDetector = new NeuralVruDetector();
+const speedSignReader = new SpeedSignReader();
+const gpsSpeedLimit = new GpsSpeedLimitService();
 
 let simulator: SyntheticFogSimulator | null = null;
 try {
@@ -94,7 +101,11 @@ let activeSpeedAssessment: SafeSpeedAssessment | null = null;
 let lastVisibilityMeters = 62;
 let lastSpeedKmh = 68;
 let lastMlTick = 0;
-let wasOvertaking = false;
+let lastIndicatorFlip = -1;
+let bannerUntilMs = 0;
+let bannerIsOk = false;
+let bannerTitleText = '';
+let bannerSubText = '';
 let sosCountdownTimer: number | null = null;
 let sosCurrentPacket: CrashReportPacket | null = null;
 
@@ -115,26 +126,27 @@ function flashStatus(text: string, durationMs = 1700): void {
   }
 }
 
+function showBanner(title: string, sub: string, ok = false, durationMs = 3200): void {
+  bannerTitleText = title;
+  bannerSubText = sub;
+  bannerIsOk = ok;
+  bannerUntilMs = performance.now() + durationMs;
+}
+
 function persist(): void {
   savePersistedState(state);
 }
 
-// --- Condition Carousel (5 Curated Judge Scenarios) ---
+// --- Condition Carousel ---
 function applyDemoCondition(scenarioId: SyntheticSceneMode): void {
   if (!simulator) return;
   const cfg = simulator.applyScenario(scenarioId);
 
-  // Pair each condition with its optimal optical preset & road surface friction
   const presetId = scenarioId === 'midnight-glare' ? 'night-glare' : 'dense-fog';
   const preset = findPresetById(presetId) ?? BUILTIN_PRESETS[0];
   state.presetId = preset.id;
   state.params = { ...preset.params };
-  state.adas.roadSurface =
-    scenarioId === 'alpine-whiteout'
-      ? 'fog-slick'
-      : scenarioId === 'midnight-glare' || scenarioId === 'hazard-drill'
-        ? 'wet'
-        : 'wet';
+  state.adas.roadSurface = scenarioId === 'alpine-whiteout' ? 'fog-slick' : 'wet';
 
   if (activeSourceKind !== 'synthetic') {
     activateSyntheticDemo();
@@ -152,6 +164,7 @@ function buildConditionCarousel(): void {
   for (const preset of SIMULATOR_PRESETS) {
     const btn = document.createElement('button');
     btn.type = 'button';
+    btn.className = 'car-pill';
     btn.dataset.scenario = preset.id;
     btn.title = preset.description;
     btn.textContent = preset.name;
@@ -173,8 +186,9 @@ function setSidecarOpen(open: boolean): void {
   sidecarCollapsed = !open;
   const inApp = startScreen.classList.contains('hidden') && activeSourceKind !== 'none';
   sidecar.classList.toggle('collapsed', !open);
+  document.body.classList.toggle('sidecar-collapsed', !open);
   bOpenSidecar.classList.toggle('hidden', open || !inApp);
-  conditionCarousel.classList.toggle('hidden', !inApp || activeSourceKind !== 'synthetic' || !open);
+  bottomDock.classList.toggle('hidden', !inApp);
 }
 
 function syncControls(): void {
@@ -192,17 +206,19 @@ function syncControls(): void {
   $<HTMLInputElement>('chkVruDetect').checked = state.adas.vruDetection;
   $<HTMLInputElement>('chkVoiceAlerts').checked = state.adas.voiceAlerts;
   $('bMirrorHud').classList.toggle('on', state.mount.windshieldHudMirror);
+  document.body.classList.toggle('mirror-hud', state.mount.windshieldHudMirror);
 
   const isSim = activeSourceKind === 'synthetic';
   $('simSpeedWrap').classList.toggle('hidden', !isSim);
-  $('bOvertake').classList.toggle('hidden', !isSim);
+  $('bOvertakeLeft').classList.toggle('hidden', !isSim);
+  $('bOvertakeRight').classList.toggle('hidden', !isSim);
   $('bSimPause').classList.toggle('hidden', !isSim);
-  $('lblSrcToggle').textContent = activeSourceKind === 'camera' ? '3D Demo' : 'Camera';
+  $('lblSrcToggle').textContent = activeSourceKind === 'camera' ? '3D Road' : 'Camera';
 
   const sourceNames: Record<InputSourceKind, string> = {
     none: 'Ready',
     camera: 'Live Camera',
-    synthetic: '3D Demo',
+    synthetic: '3D Road',
     photo: 'Photo',
     video: 'Video',
   };
@@ -216,7 +232,6 @@ function syncControls(): void {
     $('valSimSpeed').textContent = `${cfg.speedKmh} km/h`;
     $('bSimPause').textContent = cfg.paused ? 'Resume' : 'Pause';
     $('bSimPause').classList.toggle('on', cfg.paused);
-    $('bOvertake').textContent = simulator.isOvertaking() ? 'Abort' : 'Overtake';
 
     document.querySelectorAll<HTMLButtonElement>('#carouselTrack button').forEach((btn) => {
       btn.classList.toggle('on', btn.dataset.scenario === cfg.scenario);
@@ -224,7 +239,8 @@ function syncControls(): void {
   }
 
   const inApp = startScreen.classList.contains('hidden') && activeSourceKind !== 'none';
-  conditionCarousel.classList.toggle('hidden', !inApp || !isSim || sidecarCollapsed);
+  bottomDock.classList.toggle('hidden', !inApp);
+  conditionCarousel.classList.toggle('hidden', !inApp || !isSim);
 }
 
 // --- Sources ---
@@ -261,6 +277,7 @@ function activateSyntheticDemo(): void {
   if (!engine || !simulator) return;
   cameraService.stopCamera(videoEl);
   simulator.step();
+  carAudio.unlock();
   carAudio.playAutopilotEngage();
   enterStage('synthetic', simulator.canvas);
 }
@@ -270,6 +287,7 @@ async function activateLiveCamera(): Promise<void> {
   launchErr.classList.add('hidden');
   try {
     await cameraService.startCamera(videoEl);
+    carAudio.unlock();
     enterStage('camera', videoEl);
     flashStatus('Live camera active');
   } catch (err) {
@@ -356,6 +374,7 @@ function renderLoop(now: number): void {
     holdRawPeek
   );
 
+  // Vision Object & Speed-Sign Detection
   if (state.adas.vruDetection) {
     if (activeSourceKind === 'synthetic' && simulator) {
       activeVruTargets = simulator.getProjectedTargets(state.mount.windshieldHudMirror);
@@ -366,6 +385,9 @@ function renderLoop(now: number): void {
           activeVruTargets = preds;
         }
       });
+      if (glCanvas.width > 0 && glCanvas.height > 0) {
+        speedSignReader.scan(glCanvas, glCanvas.width, glCanvas.height);
+      }
     }
   } else {
     activeVruTargets = [];
@@ -375,7 +397,8 @@ function renderLoop(now: number): void {
     activeSourceKind === 'synthetic' && simulator
       ? simulator.getProjectedPathPoints(state.mount.windshieldHudMirror)
       : [];
-  const takeoverActive = activeSourceKind === 'synthetic' && simulator ? simulator.isTakeoverActive() : false;
+  const takeoverActive =
+    activeSourceKind === 'synthetic' && simulator ? simulator.isTakeoverActive() : false;
 
   renderTacticalHud(
     hudCanvas,
@@ -388,38 +411,55 @@ function renderLoop(now: number): void {
     state.viewMode === 'split-v' && !holdRawPeek ? state.splitPos : null
   );
 
-  // Authentic car turn-signal tick-tock & Autopilot banner updates while overtaking / taking over
+  // Top-Down Radar + Turn Indicators + Events
   if (activeSourceKind === 'synthetic' && simulator) {
-    const ov = simulator.getOvertakeStatus();
-    const banner = $('autopilotBanner');
-    if (ov.takeoverActive) {
-      banner.classList.remove('hidden');
-      banner.classList.add('takeover');
-      $('apBannerTitle').textContent = 'AUTOPILOT TAKEOVER';
-      $('apBannerSub').textContent = `${ov.reason} · Steering to lane & braking`;
-      carAudio.playIndicatorTick();
-    } else if (simulator.isOvertaking()) {
-      banner.classList.remove('hidden');
-      banner.classList.remove('takeover');
-      $('apBannerTitle').textContent = 'AI AUTOPILOT · OVERTAKING';
-      $('apBannerSub').textContent =
-        ov.phase === 'merging-back' ? 'Clear ahead · Merging safely back to lane' : 'Passing slower vehicle ahead';
-      if (ov.phase === 'pulling-out' || ov.phase === 'merging-back') {
-        carAudio.playIndicatorTick();
-      }
-      wasOvertaking = true;
-    } else {
-      banner.classList.add('hidden');
-      banner.classList.remove('takeover');
-      if (wasOvertaking) {
-        wasOvertaking = false;
-        carAudio.playAutopilotDisengage();
+    renderTopDown(topDownCanvas, simulator.getTopDown());
+
+    // Turn Indicator Lamps & Mechanical Tick/Tock Sound
+    const ind = simulator.getIndicator();
+    $('hudTurnLeft').classList.toggle('lit', ind.dir === 'left' && ind.on);
+    $('hudTurnRight').classList.toggle('lit', ind.dir === 'right' && ind.on);
+    if (ind.dir !== null && ind.flip !== lastIndicatorFlip) {
+      lastIndicatorFlip = ind.flip;
+      carAudio.playIndicator(ind.on);
+    } else if (ind.dir === null) {
+      lastIndicatorFlip = -1;
+    }
+
+    // Consume Sim Events (Autopilot Takeover / Accident Prevented / Overtake Complete)
+    const events = simulator.consumeEvents();
+    for (const ev of events) {
+      if (ev.type === 'takeover' || ev.type === 'aeb' || ev.type === 'avoid' || ev.type === 'aborted') {
+        showBanner(ev.title, ev.sub, false, 3400);
+        carAudio.playTakeoverAlarm();
+        if (state.adas.voiceAlerts) {
+          emergencyService.speakAdvisory(`${ev.title}. ${ev.sub}`, 2500);
+        }
+      } else if (ev.type === 'overtake-complete') {
+        showBanner(ev.title, ev.sub, true, 2400);
+        carAudio.playOvertakeComplete();
+      } else if (ev.type === 'overtake-start') {
+        showBanner(ev.title, ev.sub, true, 1600);
       }
     }
+
+    // Update Bright Red / Green Banner
+    const banner = $('autopilotBanner');
+    if (now < bannerUntilMs || takeoverActive) {
+      banner.classList.remove('hidden');
+      banner.classList.toggle('ap-ok', !takeoverActive && bannerIsOk);
+      $('apBannerTitle').textContent = takeoverActive ? 'AUTOPILOT TAKEOVER · ACCIDENT PREVENTED' : bannerTitleText;
+      $('apBannerSub').textContent = takeoverActive ? 'Unsafe maneuver blocked · Returning to lane' : bannerSubText;
+    } else {
+      banner.classList.add('hidden');
+    }
   } else {
+    $('hudTurnLeft').classList.remove('lit');
+    $('hudTurnRight').classList.remove('lit');
     $('autopilotBanner').classList.add('hidden');
   }
 
+  // Periodic UI & Telemetry Refresh (5 Hz)
   if (now - lastUiTick >= 200) {
     lastUiTick = now;
     const tele = engine.getTelemetry(state.params);
@@ -429,6 +469,7 @@ function renderLoop(now: number): void {
     const gps = emergencyService.getGps();
     $('gpsStatusHint').textContent =
       gps.lat !== null ? `GPS ±${Math.round(gps.accuracyMeters ?? 10)}m` : 'GPS ready';
+    gpsSpeedLimit.update(gps.lat, gps.lon);
 
     lastVisibilityMeters =
       activeSourceKind === 'synthetic' && simulator
@@ -445,31 +486,79 @@ function renderLoop(now: number): void {
         : gps.speedKmh ?? 0;
 
     activeSpeedAssessment = evaluateSafeSpeed(lastVisibilityMeters, lastSpeedKmh, state.adas);
-    $('adasCurrSpeed').textContent = `${activeSpeedAssessment.currentSpeedKmh} km/h`;
-    $('adasSafeSpeed').textContent = `${activeSpeedAssessment.safeMaxSpeedKmh} km/h`;
+
+    // Cluster Readouts
+    $('adasCurrSpeed').textContent = String(activeSpeedAssessment.currentSpeedKmh);
+    $('adasSafeSpeed').textContent = String(activeSpeedAssessment.safeMaxSpeedKmh);
     $('adasVisDist').textContent = `${activeSpeedAssessment.visibilityMeters} m`;
     $('adasStopDist').textContent = `${activeSpeedAssessment.stoppingDistanceMeters} m`;
     $('adasAdvisory').textContent = activeSpeedAssessment.advisory;
-    $('adasSpeedBadge').textContent =
-      activeSpeedAssessment.status === 'danger'
-        ? 'Slow down'
-        : activeSpeedAssessment.status === 'caution'
-          ? 'Caution'
-          : 'Safe';
-    $('adasSpeedCard').classList.toggle('danger', activeSpeedAssessment.status === 'danger');
 
-    // Overtake ADAS Advisor
+    const pill = $('adasSpeedBadge');
+    const cluster = document.querySelector('.hud-cluster');
+    pill.textContent =
+      activeSpeedAssessment.status === 'danger'
+        ? 'SLOW DOWN'
+        : activeSpeedAssessment.status === 'caution'
+          ? 'CAUTION'
+          : 'SAFE';
+    pill.classList.toggle('danger', activeSpeedAssessment.status === 'danger');
+    pill.classList.toggle('warn', activeSpeedAssessment.status === 'caution');
+    cluster?.classList.toggle('danger', activeSpeedAssessment.status === 'danger');
+    cluster?.classList.toggle('warn', activeSpeedAssessment.status === 'caution');
+
+    // Speed Limit Sign (3D Road Sign / Vision OCR / GPS OSM)
+    let limitKmh = 80;
+    let limitSrc = 'ROAD';
     if (activeSourceKind === 'synthetic' && simulator) {
-      const ov = simulator.getOvertakeStatus();
-      $('overtakeRow').classList.remove('hidden');
-      $('overtakeAdvice').textContent = ov.reason;
-      $('bOvertake').textContent = ov.takeoverActive
-        ? 'Autopilot Active'
-        : simulator.isOvertaking()
-          ? 'Abort'
-          : 'Overtake';
+      limitKmh = simulator.getSpeedLimitKmh();
+      const sighting = simulator.getSpeedSignSighting();
+      limitSrc = sighting ? `SIGN ${sighting.distance}m` : 'ROAD';
     } else {
-      $('overtakeRow').classList.add('hidden');
+      const visionSign = speedSignReader.getReading();
+      const gpsSign = gpsSpeedLimit.getReading();
+      if (visionSign) {
+        limitKmh = visionSign.value;
+        limitSrc = 'VISION';
+      } else if (gpsSign) {
+        limitKmh = gpsSign.value;
+        limitSrc = 'GPS';
+      } else {
+        limitKmh = activeSpeedAssessment.safeMaxSpeedKmh;
+        limitSrc = 'SAFE';
+      }
+    }
+    $('speedLimitVal').textContent = String(limitKmh);
+    $('speedLimitSrc').textContent = limitSrc;
+    $('speedLimitSign').classList.toggle('over', lastSpeedKmh > limitKmh + 4);
+
+    // Overtake Hints (Left & Right Arrow Buttons + Counters)
+    if (activeSourceKind === 'synthetic' && simulator) {
+      const hints = simulator.getOvertakeHints();
+      const stats = simulator.getStats();
+      $('statOvertakes').textContent = String(stats.overtakes);
+      $('statPrevented').textContent = String(stats.prevented);
+
+      const bL = $('bOvertakeLeft');
+      const bR = $('bOvertakeRight');
+      bL.classList.toggle('safe', hints.left.available && hints.left.safe);
+      bL.classList.toggle('unsafe', !hints.left.safe && hints.phase === 'cruising');
+      bL.classList.toggle('active', hints.phase !== 'cruising' && simulator.getIndicator().dir === 'left');
+      $('hintOvertakeLeft').textContent = hints.left.reason;
+
+      bR.classList.toggle('safe', hints.right.available && hints.right.safe);
+      bR.classList.toggle('unsafe', !hints.right.safe && hints.phase === 'cruising');
+      bR.classList.toggle('active', hints.phase !== 'cruising' && simulator.getIndicator().dir === 'right');
+      $('hintOvertakeRight').textContent = hints.right.reason;
+
+      $('overtakeAdvice').textContent =
+        hints.takeoverActive
+          ? 'AUTOPILOT ACTIVE'
+          : hints.phase === 'cruising'
+            ? hints.left.safe || hints.right.safe
+              ? 'Pass available'
+              : 'Hold lane'
+            : 'Passing…';
     }
 
     updateVruListUi(activeVruTargets);
@@ -521,7 +610,7 @@ function updateVruListUi(targets: ReadonlyArray<DetectedVru>): void {
 
   hint.textContent = `${targets.length} ahead`;
   list.innerHTML = '';
-  for (const t of targets) {
+  for (const t of targets.slice(0, 4)) {
     const row = document.createElement('div');
     row.className = `vru-item${t.urgent ? ' urgent' : ''}`;
     const ttc = t.ttcSec !== null ? ` · ${t.ttcSec}s` : '';
@@ -594,22 +683,24 @@ function startCrashCountdown(peakG: number): void {
   }, 1000);
 }
 
-function triggerOvertake(): void {
+function triggerOvertake(dir?: 'left' | 'right'): void {
   if (!simulator || activeSourceKind !== 'synthetic') return;
   carAudio.unlock();
-  const res = simulator.toggleOvertake();
+  const res = simulator.toggleOvertake(dir);
   if (res.mode === 'autopilot-takeover') {
     carAudio.playTakeoverAlarm();
-    emergencyService.speakAdvisory(
-      `Autopilot takeover. ${res.reason}. Returning to lane and braking.`,
-      1200
-    );
+    showBanner('AUTOPILOT TAKEOVER · ACCIDENT PREVENTED', res.reason, false, 3400);
+    if (state.adas.voiceAlerts) {
+      emergencyService.speakAdvisory(`Autopilot takeover. ${res.reason}.`, 1200);
+    }
   } else if (res.mode === 'started') {
     carAudio.playAutopilotEngage();
-    flashStatus('AI Overtake engaged');
-  } else {
+    flashStatus(`Passing ${dir ?? 'lane'}`);
+  } else if (res.mode === 'aborted') {
     carAudio.playAutopilotDisengage();
     flashStatus('Returning to lane');
+  } else {
+    flashStatus(res.reason);
   }
   syncControls();
 }
@@ -656,7 +747,7 @@ function wireEvents(): void {
     startScreen.classList.remove('hidden');
     sidecar.classList.add('hidden');
     bOpenSidecar.classList.add('hidden');
-    conditionCarousel.classList.add('hidden');
+    bottomDock.classList.add('hidden');
   });
 
   $('bCollapseSidecar').addEventListener('click', () => setSidecarOpen(false));
@@ -685,8 +776,23 @@ function wireEvents(): void {
     persist();
   });
 
-  // Demo Speed & Overtake
-  $('bOvertake').addEventListener('click', triggerOvertake);
+  // Left & Right Overtake Buttons
+  $('bOvertakeLeft').addEventListener('click', () => triggerOvertake('left'));
+  $('bOvertakeRight').addEventListener('click', () => triggerOvertake('right'));
+
+  // Indicator Options
+  $<HTMLSelectElement>('selIndicatorMode').addEventListener('change', (e) => {
+    const mode = (e.target as HTMLSelectElement).value as 'auto' | 'off';
+    simulator?.setIndicatorSettings({ mode });
+  });
+  $<HTMLSelectElement>('selTickStyle').addEventListener('change', (e) => {
+    const style = (e.target as HTMLSelectElement).value as TickStyle;
+    carAudio.unlock();
+    carAudio.tickStyle = style;
+    carAudio.enabled = style !== 'off';
+    if (style !== 'off') carAudio.playIndicator(true);
+  });
+
   $('bSimPause').addEventListener('click', () => {
     if (!simulator) return;
     simulator.updateConfig({ paused: !simulator.getConfig().paused });
@@ -805,7 +911,7 @@ function wireEvents(): void {
         try {
           glCanvas.setPointerCapture(ev.pointerId);
         } catch {
-          // Ignore pointer capture errors
+          // Ignore
         }
       }
     }

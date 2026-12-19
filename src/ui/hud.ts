@@ -69,14 +69,14 @@ export function renderTacticalHud(
     ctx.closePath();
 
     const grad = ctx.createLinearGradient(0, y0 + aiPath[0].y * dh, 0, y0 + aiPath[aiPath.length - 1].y * dh);
-    grad.addColorStop(0, takeoverActive ? 'rgba(255, 255, 255, 0.28)' : 'rgba(255, 255, 255, 0.14)');
-    grad.addColorStop(1, 'rgba(255, 255, 255, 0.01)');
+    grad.addColorStop(0, takeoverActive ? 'rgba(255, 42, 60, 0.34)' : 'rgba(0, 229, 255, 0.20)');
+    grad.addColorStop(1, takeoverActive ? 'rgba(255, 42, 60, 0.02)' : 'rgba(0, 229, 255, 0.02)');
     ctx.fillStyle = grad;
     ctx.fill();
 
-    // Crisp monochrome corridor rails
-    ctx.strokeStyle = takeoverActive ? 'rgba(255, 255, 255, 0.92)' : 'rgba(255, 255, 255, 0.50)';
-    ctx.lineWidth = (takeoverActive ? 2.2 : 1.35) * dpr;
+    // Crisp corridor rails
+    ctx.strokeStyle = takeoverActive ? 'rgba(255, 42, 60, 0.95)' : 'rgba(0, 229, 255, 0.72)';
+    ctx.lineWidth = (takeoverActive ? 2.4 : 1.5) * dpr;
     ctx.beginPath();
     ctx.moveTo(x0 + aiPath[0].leftX * dw, y0 + aiPath[0].y * dh);
     for (let i = 1; i < aiPath.length; i++) {
@@ -89,7 +89,7 @@ export function renderTacticalHud(
     ctx.stroke();
 
     // Center AI trajectory dashed spine
-    ctx.strokeStyle = takeoverActive ? 'rgba(255, 255, 255, 0.85)' : 'rgba(255, 255, 255, 0.28)';
+    ctx.strokeStyle = takeoverActive ? 'rgba(255, 92, 108, 0.92)' : 'rgba(0, 229, 255, 0.45)';
     ctx.lineWidth = 1.1 * dpr;
     ctx.setLineDash([6 * dpr, 7 * dpr]);
     ctx.beginPath();
@@ -196,8 +196,8 @@ export function renderTacticalHud(
       const bh = Math.max(24 * dpr, target.h * dh);
       const corner = Math.min(12 * dpr, bw * 0.28, bh * 0.28);
 
-      ctx.strokeStyle = target.urgent ? '#ffffff' : 'rgba(255, 255, 255, 0.78)';
-      ctx.lineWidth = (target.urgent ? 2 : 1.3) * dpr;
+      ctx.strokeStyle = target.urgent ? '#ff2a3c' : '#00e5ff';
+      ctx.lineWidth = (target.urgent ? 2.2 : 1.4) * dpr;
 
       ctx.beginPath();
       // Top-left
@@ -217,13 +217,13 @@ export function renderTacticalHud(
       const tagH = 18 * dpr;
       const tagY = Math.max(y0 + 4 * dpr, by - tagH - 4 * dpr);
 
-      ctx.fillStyle = target.urgent ? '#ffffff' : 'rgba(0, 0, 0, 0.78)';
+      ctx.fillStyle = target.urgent ? '#ff2a3c' : 'rgba(8, 9, 13, 0.82)';
       ctx.fillRect(bx, tagY, tagW, tagH);
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.4)';
+      ctx.strokeStyle = target.urgent ? '#ff6b78' : 'rgba(0, 229, 255, 0.55)';
       ctx.lineWidth = 1 * dpr;
       ctx.strokeRect(bx, tagY, tagW, tagH);
 
-      ctx.fillStyle = target.urgent ? '#000000' : '#ffffff';
+      ctx.fillStyle = '#ffffff';
       ctx.fillText(tag, bx + padX, tagY + 13 * dpr);
     }
   }
@@ -291,44 +291,6 @@ export function renderTacticalHud(
     ctx.lineTo(splitPx + 7.5 * dpr, cy);
     ctx.lineTo(splitPx + 3.5 * dpr, cy + 4 * dpr);
     ctx.stroke();
-  }
-
-  // Minimal monochrome ADAS Safe-Speed & Sightline pill at bottom-center of stage
-  if (speedAssessment) {
-    const isDanger = speedAssessment.status === 'danger';
-    const isCaution = speedAssessment.status === 'caution';
-    const pillW = Math.min(dw - 24 * dpr, 330 * dpr);
-    const pillH = 38 * dpr;
-    const px = x0 + (dw - pillW) * 0.5;
-    const py = y0 + dh - pillH - 16 * dpr;
-
-    ctx.fillStyle = isDanger ? '#ffffff' : 'rgba(6, 6, 6, 0.80)';
-    ctx.strokeStyle = isDanger ? '#ffffff' : isCaution ? 'rgba(255,255,255,0.65)' : 'rgba(255,255,255,0.22)';
-    ctx.lineWidth = (isDanger ? 1.5 : 1) * dpr;
-
-    ctx.beginPath();
-    ctx.roundRect(px, py, pillW, pillH, 10 * dpr);
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = isDanger ? '#000000' : '#ffffff';
-    ctx.font = `600 ${Math.round(12 * dpr)}px -apple-system, BlinkMacSystemFont, "Inter", sans-serif`;
-    const mainTxt = isDanger
-      ? `SLOW DOWN · Safe max ${speedAssessment.safeMaxSpeedKmh} km/h`
-      : `Safe max ${speedAssessment.safeMaxSpeedKmh} km/h · Visibility ${speedAssessment.visibilityMeters} m`;
-    ctx.fillText(mainTxt, px + 12 * dpr, py + 16 * dpr);
-
-    // Stopping distance vs visibility bar
-    const barX = px + 12 * dpr;
-    const barY = py + 25 * dpr;
-    const barW = pillW - 24 * dpr;
-    const barH = 4 * dpr;
-    const fillFrac = Math.min(1, Math.max(0.05, speedAssessment.sightlineRatio));
-
-    ctx.fillStyle = isDanger ? 'rgba(0,0,0,0.2)' : 'rgba(255,255,255,0.18)';
-    ctx.fillRect(barX, barY, barW, barH);
-    ctx.fillStyle = isDanger ? '#000000' : '#ffffff';
-    ctx.fillRect(barX, barY, barW * fillFrac, barH);
   }
 
   ctx.restore();

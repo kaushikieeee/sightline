@@ -35,9 +35,16 @@ Conventional camera-based fog filters only make pixels look sharper, while facto
 
 ## Additional Capabilities
 
-- **Clean Pure Black & White Sidecar UI** — Unobstructed full-height road view on the left paired with a collapsible docked right Sidecar (`Enhance`, `Safety`, `3D Road`, `Setup`) using clean sans-serif typography and strictly achromatic `#000000`–`#FFFFFF` styling.
-- **42 Fine-Tuning Optical Controls + 6 Quick Sliders + 9 Presets** — Dark Channel Prior dehazing, pre-dehaze headlight glare clamping, motion-safe temporal smoothing, Scharr/Sobel/Lane-Ridge edge highlighting, and windshield reflection flip (`M`).
-- **GPU WebGL 3D Fog Road Simulator (24 Controls + 6 Scenarios)** — Curved & hilly multi-lane highway, wet asphalt specular reflections, aerodynamic cars & semi-trucks with wet tire-spray plumes, oncoming high-beams, elevated guardrails & overpasses, refractive windshield raindrops cleared by animated wipers, and live hazard drills (*Stalled Car*, *Person Crossing*, *Traffic Cones*, *Two-Wheeler Rider*).
+- **Transparent Always-On-Display Tesla-Style HUD Sidecar & Bottom Mode Dock** — Full-viewport road view paired with a frosted, always-on HUD sidecar featuring a digital gear/speed cluster, FSD-style top-down surround radar, blinking left/right turn indicator lamps, mechanical relay turn-signal ticking (`Classic Relay` / `Soft Chime` / `Muted`), left & right overtake arrow buttons with live safety hints, successful overtake & prevented-accident counters, and bright red **Autopilot Takeover / Accident Prevented** alerts.
+- **Speed Limit Detection (Camera Vision + GPS)** — Detects circular red-ring speed limit signs via on-device Tesseract.js OCR (`SpeedSignReader`) and fuses live GPS coordinates with OpenStreetMap `maxspeed` road data (`GpsSpeedLimitService`), plus 3D road sign sightings.
+- **Continuous World-Space 3D Fog Road Simulator** — Three.js colourful road environment with continuous non-teleporting multi-lane traffic, AI traffic lane changes with indicators, oncoming cars, rolling vertex-colored hills, pine & broadleaf trees, sodium streetlamps, and 5 curated road conditions (*Highway Fog*, *Mountain Whiteout*, *Midnight Glare*, *Hazard Drill*, *Coastal Drizzle*).
+- **Real-Time WebGL Fog Clearing & Compare Mode** — Dark Channel Prior dehazing, pre-dehaze headlight glare clamping, motion-safe temporal smoothing, interactive vertical split `Compare` (`Original` vs `Sightline`), and windshield reflection flip (`M`).
+
+---
+
+## Credits & Acknowledgments
+
+- **HUD Palette & Telemetry Styling:** Inspired by [**LibreCorsa**](https://github.com/librecorsa/librecorsa) (`--color-lc-void`, `--color-lc-crimson`, `--color-lc-cyan`, `--color-lc-amber`, `--color-lc-green` design tokens and cockpit layout cues), adapted for public road safety and ADAS rather than racetrack telemetry.
 
 ---
 
