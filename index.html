@@ -147,85 +147,78 @@
         <span id="hintOvertakeRight" class="ov-hint">Check lane</span>
       </button>
 
-      <!-- Bottom-Center Car Dashboard HUD + Calamity/Sightline Mode Dock (No Pillars, No Sidecar) -->
-      <div id="bottomCenterHud" class="bottom-center-hud hidden" aria-label="Car Dashboard HUD">
-        <!-- Center Instrument Cluster -->
-        <div id="centerDashHud" class="center-dash-hud">
-          <!-- Left Turn Indicator -->
-          <div id="hudTurnLeft" class="dash-turn-lamp" title="Left indicator">
-            <svg viewBox="0 0 24 24" fill="currentColor">
-              <path d="M13 4L4 12l9 8v-5h7v-6h-7V4z"/>
-            </svg>
-          </div>
-
-          <!-- Center Speed, Safe Max, Speed Limit Sign -->
-          <div class="dash-speed-core">
-            <div class="dash-gear-speed">
-              <span class="cluster-gear">D</span>
-              <div class="dash-speed-stack">
-                <span class="cluster-speed tnum" id="adasCurrSpeed">68</span>
-                <span class="cluster-unit">KM/H · SAFE <strong id="adasSafeSpeed" class="tnum">54</strong></span>
-              </div>
-            </div>
-
-            <div class="dash-meta-col">
-              <div class="dash-pill-row">
-                <span id="adasSpeedBadge" class="cluster-pill">SAFE</span>
-                <span id="overtakeAdvice" class="dash-advice">Ready</span>
-              </div>
-              <div class="dash-metrics-row">
-                <span>Vis <strong id="adasVisDist" class="tnum">— m</strong></span>
-                <span>Stop <strong id="adasStopDist" class="tnum">— m</strong></span>
-                <span class="stat-inline-ok">Pass <strong id="statOvertakes" class="tnum">0</strong></span>
-                <span class="stat-inline-alert">Saved <strong id="statPrevented" class="tnum">0</strong></span>
-              </div>
-              <div class="adas-advisory" id="adasAdvisory">Safe speed for current visibility</div>
-            </div>
-
-            <!-- Speed Limit Sign -->
-            <div class="speed-sign-wrap" title="Detected speed limit">
-              <div class="speed-sign" id="speedLimitSign">
-                <span id="speedLimitVal" class="tnum">80</span>
-              </div>
-              <div class="speed-sign-src" id="speedLimitSrc">ROAD</div>
-            </div>
-          </div>
-
-          <!-- Compact Top-Down FSD Surround Radar -->
-          <div class="dash-radar-wrap">
-            <canvas id="topDownCv" width="160" height="86" aria-label="Top-down traffic radar"></canvas>
-          </div>
-
-          <!-- Right Turn Indicator -->
-          <div id="hudTurnRight" class="dash-turn-lamp" title="Right indicator">
-            <svg viewBox="0 0 24 24" fill="currentColor">
-              <path d="M11 4l9 8-9 8v-5H4v-6h7V4z"/>
-            </svg>
-          </div>
+      <!-- Top-Center Mode Toggle & Road Conditions -->
+      <div id="topModeDock" class="top-mode-dock hidden" aria-label="Calamity and Sightline modes">
+        <div id="calamityModeSeg" class="dock-view-seg" role="group" aria-label="Calamity and Sightline modes">
+          <button type="button" data-mode="clear">Without Calamities</button>
+          <button type="button" data-mode="calamities">With Calamities</button>
+          <button type="button" data-mode="sightline" class="on">Calamities + Sightline</button>
+          <button type="button" data-mode="compare">Compare</button>
         </div>
 
-        <!-- Mode Dock: Without Calamities / With Calamities / Calamities + Sightline / Compare + Road Conditions -->
-        <div class="dock-bars">
-          <div id="calamityModeSeg" class="dock-view-seg" role="group" aria-label="Calamity and Sightline modes">
-            <button type="button" data-mode="clear">Without Calamities</button>
-            <button type="button" data-mode="calamities">With Calamities</button>
-            <button type="button" data-mode="sightline" class="on">Calamities + Sightline</button>
-            <button type="button" data-mode="compare">Compare</button>
+        <nav id="conditionCarousel" class="condition-carousel" aria-label="Road conditions">
+          <button id="bCarPrev" type="button" class="car-arrow" aria-label="Previous condition">
+            <svg class="ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8">
+              <path d="M10 3.5L5.5 8 10 12.5" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </button>
+          <div id="carouselTrack" class="carousel-track"></div>
+          <button id="bCarNext" type="button" class="car-arrow" aria-label="Next condition">
+            <svg class="ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8">
+              <path d="M6 3.5L10.5 8 6 12.5" stroke-linecap="round" stroke-linejoin="round"/>
+            </svg>
+          </button>
+        </nav>
+      </div>
+
+      <!-- Bottom-Center Transparent Semi-Circle Car Dashboard HUD -->
+      <div id="bottomCenterHud" class="bottom-center-hud hidden" aria-label="Car Dashboard HUD">
+        <div id="centerDashHud" class="center-semi-hud">
+          <!-- Top Arc Row: Left Turn Indicator, Speed Limit Sign, Right Turn Indicator -->
+          <div class="semi-top-row">
+            <div id="hudTurnLeft" class="dash-turn-lamp" title="Left indicator">
+              <svg viewBox="0 0 24 24" fill="currentColor">
+                <path d="M13 4L4 12l9 8v-5h7v-6h-7V4z"/>
+              </svg>
+            </div>
+
+            <div class="semi-pill-group">
+              <span class="cluster-gear">D</span>
+              <span id="adasSpeedBadge" class="cluster-pill">SAFE</span>
+              <div class="speed-sign-inline" id="speedLimitSign" title="Detected speed limit">
+                <span id="speedLimitVal" class="tnum">80</span>
+              </div>
+              <span class="speed-sign-src" id="speedLimitSrc">ROAD</span>
+            </div>
+
+            <div id="hudTurnRight" class="dash-turn-lamp" title="Right indicator">
+              <svg viewBox="0 0 24 24" fill="currentColor">
+                <path d="M11 4l9 8-9 8v-5H4v-6h7V4z"/>
+              </svg>
+            </div>
           </div>
 
-          <nav id="conditionCarousel" class="condition-carousel" aria-label="Road conditions">
-            <button id="bCarPrev" type="button" class="car-arrow" aria-label="Previous condition">
-              <svg class="ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8">
-                <path d="M10 3.5L5.5 8 10 12.5" stroke-linecap="round" stroke-linejoin="round"/>
-              </svg>
-            </button>
-            <div id="carouselTrack" class="carousel-track"></div>
-            <button id="bCarNext" type="button" class="car-arrow" aria-label="Next condition">
-              <svg class="ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8">
-                <path d="M6 3.5L10.5 8 6 12.5" stroke-linecap="round" stroke-linejoin="round"/>
-              </svg>
-            </button>
-          </nav>
+          <!-- Center Speed & Compact Radar -->
+          <div class="semi-main-row">
+            <div class="semi-speed-readout">
+              <span class="cluster-speed tnum" id="adasCurrSpeed">68</span>
+              <span class="cluster-unit">KM/H · SAFE <strong id="adasSafeSpeed" class="tnum">54</strong></span>
+            </div>
+
+            <div class="dash-radar-wrap">
+              <canvas id="topDownCv" width="150" height="72" aria-label="Top-down traffic radar"></canvas>
+            </div>
+          </div>
+
+          <!-- Bottom Telemetry Strip -->
+          <div class="semi-bottom-row">
+            <span>Vis <strong id="adasVisDist" class="tnum">— m</strong></span>
+            <span>Stop <strong id="adasStopDist" class="tnum">— m</strong></span>
+            <span class="stat-inline-ok">Pass <strong id="statOvertakes" class="tnum">0</strong></span>
+            <span class="stat-inline-alert">Saved <strong id="statPrevented" class="tnum">0</strong></span>
+            <span id="overtakeAdvice" class="dash-advice">Ready</span>
+          </div>
+          <div class="adas-advisory" id="adasAdvisory">Safe speed for current visibility</div>
         </div>
       </div>
 

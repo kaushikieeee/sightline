@@ -244,7 +244,7 @@ body.mirror-hud #hudCv {
    ============================================================================ */
 .ap-banner {
   position: absolute;
-  top: 58px;
+  top: 108px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 36;
@@ -369,62 +369,127 @@ body.mirror-hud #hudCv {
 .side-overtake.unsafe .ov-hint { color: #ff99a4; }
 
 /* ============================================================================
-   Bottom-Center Car Dashboard HUD + Mode Dock (Zero Pillars, Zero Sidecar)
+   Top-Center Mode Toggle & Bottom-Center Transparent Semi-Circle HUD
    ============================================================================ */
+.top-mode-dock {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 32;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  max-width: min(560px, calc(100vw - 380px));
+  pointer-events: auto;
+}
+
 .bottom-center-hud {
   position: absolute;
-  bottom: 14px;
+  bottom: 0;
   left: 50%;
   transform: translateX(-50%);
   z-index: 26;
   display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 10px;
-  width: min(760px, calc(100vw - 24px));
+  justify-content: center;
+  width: min(510px, calc(100vw - 24px));
   pointer-events: none;
 }
 
-.center-dash-hud,
-.dock-bars {
+.center-semi-hud {
   pointer-events: auto;
-}
-
-.center-dash-hud {
   width: 100%;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 14px;
-  border-radius: 22px;
-  background: rgba(8, 9, 13, 0.58);
-  backdrop-filter: blur(24px) saturate(145%);
-  -webkit-backdrop-filter: blur(24px) saturate(145%);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.62), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  gap: 7px;
+  padding: 20px 36px 12px;
+  border-radius: 260px 260px 0 0;
+  background: rgba(8, 9, 13, 0.42);
+  backdrop-filter: blur(20px) saturate(140%);
+  -webkit-backdrop-filter: blur(20px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-bottom: none;
+  box-shadow: 0 -10px 44px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
-.center-dash-hud.warn { border-color: rgba(255, 179, 0, 0.55); }
-.center-dash-hud.danger {
-  border-color: rgba(255, 42, 60, 0.72);
-  box-shadow: 0 0 26px rgba(255, 42, 60, 0.25), 0 20px 50px rgba(0, 0, 0, 0.65);
+.center-semi-hud.warn { border-color: rgba(255, 179, 0, 0.58); }
+.center-semi-hud.danger {
+  border-color: rgba(255, 42, 60, 0.78);
+  box-shadow: 0 -10px 42px rgba(255, 42, 60, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
 
-/* Blinking Turn Indicator Lamps on Dashboard */
-.dash-turn-lamp {
-  width: 38px;
-  height: 38px;
-  border-radius: 12px;
+.semi-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  width: 100%;
+}
+
+.semi-pill-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.speed-sign-inline {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 3.5px solid #e62436;
+  color: #0b0e14;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 255, 255, 0.10);
-  color: rgba(255, 255, 255, 0.22);
+  font-size: 12.5px;
+  font-weight: 900;
+}
+.speed-sign-inline.over {
+  box-shadow: 0 0 16px rgba(255, 42, 60, 0.85);
+  animation: signPulse 0.8s ease-in-out infinite alternate;
+}
+
+.semi-main-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+}
+
+.semi-speed-readout {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.semi-bottom-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  color: var(--fg-muted);
+}
+.semi-bottom-row strong { color: var(--fg); }
+
+/* Blinking Turn Indicator Lamps on Dashboard */
+.dash-turn-lamp {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: rgba(255, 255, 255, 0.24);
   flex: none;
   transition: all 0.08s ease;
 }
-.dash-turn-lamp svg { width: 20px; height: 20px; }
+.dash-turn-lamp svg { width: 18px; height: 18px; }
 .dash-turn-lamp.lit {
   background: rgba(255, 179, 0, 0.24);
   border-color: var(--lc-amber);
@@ -432,42 +497,22 @@ body.mirror-hud #hudCv {
   box-shadow: 0 0 22px rgba(255, 179, 0, 0.72);
 }
 
-.dash-speed-core {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  flex: 1;
-  min-width: 0;
-}
-
-.dash-gear-speed {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  flex: none;
-}
-
 .cluster-gear {
-  width: 26px;
-  height: 26px;
-  border-radius: 7px;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
   background: rgba(255, 255, 255, 0.10);
   border: 1px solid rgba(255, 255, 255, 0.20);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 800;
   color: var(--lc-cyan);
 }
 
-.dash-speed-stack {
-  display: flex;
-  flex-direction: column;
-}
-
 .cluster-speed {
-  font-size: 38px;
+  font-size: 40px;
   font-weight: 800;
   line-height: 0.92;
   letter-spacing: -0.03em;
@@ -482,20 +527,6 @@ body.mirror-hud #hudCv {
   color: var(--fg-muted);
 }
 .cluster-unit strong { color: var(--lc-green); }
-
-.dash-meta-col {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  flex: 1;
-  min-width: 0;
-}
-
-.dash-pill-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
 
 .cluster-pill {
   padding: 2px 8px;
@@ -521,74 +552,41 @@ body.mirror-hud #hudCv {
 .dash-advice {
   font-size: 11px;
   font-weight: 700;
-  color: var(--fg-soft);
+  color: var(--lc-cyan);
 }
 
-.dash-metrics-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-  font-size: 11px;
-  color: var(--fg-muted);
-}
-.dash-metrics-row strong { color: var(--fg); }
 .stat-inline-ok strong { color: var(--lc-green); }
 .stat-inline-alert strong { color: var(--lc-crimson); }
 
 .adas-advisory {
-  font-size: 11px;
+  font-size: 10.5px;
   color: var(--fg-soft);
+  text-align: center;
+  max-width: 92%;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-/* Speed Limit Sign */
-.speed-sign-wrap {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  flex: none;
-}
-.speed-sign {
-  width: 44px;
-  height: 44px;
-  border-radius: 999px;
-  background: #ffffff;
-  border: 4px solid #e62436;
-  color: #0b0e14;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 15px;
-  font-weight: 900;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
-}
-.speed-sign.over {
-  box-shadow: 0 0 18px rgba(255, 42, 60, 0.85);
-  animation: signPulse 0.8s ease-in-out infinite alternate;
-}
 @keyframes signPulse {
   from { transform: scale(1); }
   to { transform: scale(1.06); }
 }
 .speed-sign-src {
-  font-size: 8.5px;
+  font-size: 9px;
   font-weight: 800;
   letter-spacing: 0.08em;
   color: var(--fg-muted);
 }
 
-/* Compact Top-Down Radar inside Center Dashboard */
+/* Compact Top-Down Radar inside Semi-Circle */
 .dash-radar-wrap {
-  width: 152px;
-  height: 78px;
-  border-radius: 12px;
+  width: 146px;
+  height: 70px;
+  border-radius: 14px;
   overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  background: rgba(6, 8, 12, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(6, 8, 12, 0.52);
   flex: none;
 }
 #topDownCv {
@@ -597,25 +595,16 @@ body.mirror-hud #hudCv {
   height: 100%;
 }
 
-/* Mode Dock Bars */
-.dock-bars {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 7px;
-  max-width: 100%;
-}
-
 .dock-view-seg {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 5px;
+  gap: 3px;
+  padding: 4px;
   border-radius: 999px;
-  background: rgba(8, 9, 13, 0.76);
+  background: rgba(8, 9, 13, 0.64);
   backdrop-filter: blur(20px);
   border: 1px solid var(--border);
-  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.5);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
   flex-wrap: wrap;
   justify-content: center;
 }

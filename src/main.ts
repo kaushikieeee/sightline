@@ -62,6 +62,7 @@ const hudCanvas = $<HTMLCanvasElement>('hudCv');
 const topDownCanvas = $<HTMLCanvasElement>('topDownCv');
 const videoEl = $<HTMLVideoElement>('vid');
 const topHudBar = $('topHudBar');
+const topModeDock = $('topModeDock');
 const tunePopover = $('tunePopover');
 const bottomCenterHud = $('bottomCenterHud');
 const conditionCarousel = $('conditionCarousel');
@@ -258,6 +259,7 @@ function syncControls(): void {
   const inApp = startScreen.classList.contains('hidden') && activeSourceKind !== 'none';
 
   topHudBar.classList.toggle('hidden', !inApp);
+  topModeDock.classList.toggle('hidden', !inApp);
   bottomCenterHud.classList.toggle('hidden', !inApp);
   conditionCarousel.classList.toggle('hidden', !inApp || !isSim);
 
@@ -790,6 +792,7 @@ function wireEvents(): void {
     startScreen.classList.remove('hidden');
     tunePopover.classList.add('hidden');
     topHudBar.classList.add('hidden');
+    topModeDock.classList.add('hidden');
     bottomCenterHud.classList.add('hidden');
     $('bOvertakeLeft').classList.add('hidden');
     $('bOvertakeRight').classList.add('hidden');
