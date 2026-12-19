@@ -1,8 +1,9 @@
 /**
- * @fileoverview Sightline ADAS Cockpit controller:
- * Transparent Always-On-Display Tesla-style HUD, LibreCorsa-inspired telemetry tokens,
- * continuous 3D road traffic, Vision + GPS speed-limit detection, turn-signal indicators + ticking audio,
- * dual left/right overtake buttons with live safety hints, and Golden-Hour Crash SOS.
+ * @fileoverview Sightline ADAS Cockpit controller (Center Car-Dashboard HUD, Zero Sidecar):
+ * - Bottom-center car instrument cluster (speed, gear, speed limit sign, turn indicators, FSD radar)
+ * - Left & right overtake controls anchored on either side of the screen
+ * - 3+1 Demo Modes: Without Calamities, With Calamities, Calamities + Sightline, Compare
+ * - Vision + GPS speed-limit detection, continuous 3D road traffic, and Golden-Hour Crash SOS.
  * @author Kaushik S <https://kaushikieee.dev>
  */
 
@@ -34,10 +35,11 @@ import type {
   InputSourceKind,
   SightlineState,
   SyntheticSceneMode,
-  ViewMode,
 } from './types/pipeline';
 import { renderTacticalHud } from './ui/hud';
 import { renderTopDown } from './ui/topdown';
+
+type CalamityMode = 'clear' | 'calamities' | 'sightline' | 'compare';
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T =>
   document.getElementById(id) as T;
@@ -59,9 +61,9 @@ const glCanvas = $<HTMLCanvasElement>('cv');
 const hudCanvas = $<HTMLCanvasElement>('hudCv');
 const topDownCanvas = $<HTMLCanvasElement>('topDownCv');
 const videoEl = $<HTMLVideoElement>('vid');
-const sidecar = $('sidecar');
-const bOpenSidecar = $('bOpenSidecar');
-const bottomDock = $('bottomDock');
+const topHudBar = $('topHudBar');
+const tunePopover = $('tunePopover');
+const bottomCenterHud = $('bottomCenterHud');
 const conditionCarousel = $('conditionCarousel');
 const startScreen = $('startScreen');
 const launchErr = $('launchErr');
@@ -92,7 +94,7 @@ try {
 
 let activeSourceKind: InputSourceKind = 'none';
 let activeFrameSource: FrameSource | null = null;
-let sidecarCollapsed = false;
+let calamityMode: CalamityMode = 'sightline';
 let holdRawPeek = false;
 let loopStarted = false;
 
@@ -137,6 +139,50 @@ function persist(): void {
   savePersistedState(state);
 }
 
+// --- Calamity & View Mode Controller ---
+function applyCalamityMode(mode: CalamityMode): void {
+  calamityMode = mode;
+
+  if (mode === 'clear') {
+    state.viewMode = 'raw';
+    simulator?.updateConfig({
+      fogDensity: 0,
+      precipType: 0,
+      precipIntensity: 0,
+      windshieldDrops: 0,
+      daylight: 1,
+    });
+    flashStatus('Without Calamities · Clear Road');
+  } else {
+    // Restore active scenario's atmospheric calamities
+    if (simulator) {
+      const currScenario = simulator.getConfig().scenario;
+      const preset = SIMULATOR_PRESETS.find((p) => p.id === currScenario) ?? SIMULATOR_PRESETS[0];
+      simulator.updateConfig({
+        fogDensity: preset.config.fogDensity,
+        precipType: preset.config.precipType,
+        precipIntensity: preset.config.precipIntensity,
+        windshieldDrops: preset.config.windshieldDrops,
+        daylight: preset.config.daylight,
+      });
+    }
+
+    if (mode === 'calamities') {
+      state.viewMode = 'raw';
+      flashStatus('With Calamities · Raw View');
+    } else if (mode === 'compare') {
+      state.viewMode = 'split-v';
+      flashStatus('Compare · Calamities vs Sightline');
+    } else {
+      state.viewMode = 'enhanced';
+      flashStatus('Calamities + Sightline Active');
+    }
+  }
+
+  syncControls();
+  persist();
+}
+
 // --- Condition Carousel ---
 function applyDemoCondition(scenarioId: SyntheticSceneMode): void {
   if (!simulator) return;
@@ -147,6 +193,16 @@ function applyDemoCondition(scenarioId: SyntheticSceneMode): void {
   state.presetId = preset.id;
   state.params = { ...preset.params };
   state.adas.roadSurface = scenarioId === 'alpine-whiteout' ? 'fog-slick' : 'wet';
+
+  if (calamityMode === 'clear') {
+    simulator.updateConfig({
+      fogDensity: 0,
+      precipType: 0,
+      precipIntensity: 0,
+      windshieldDrops: 0,
+      daylight: 1,
+    });
+  }
 
   if (activeSourceKind !== 'synthetic') {
     activateSyntheticDemo();
@@ -181,20 +237,10 @@ function stepCarousel(delta: number): void {
   applyDemoCondition(next.id);
 }
 
-// --- Sidecar Collapse & Control Sync ---
-function setSidecarOpen(open: boolean): void {
-  sidecarCollapsed = !open;
-  const inApp = startScreen.classList.contains('hidden') && activeSourceKind !== 'none';
-  sidecar.classList.toggle('collapsed', !open);
-  document.body.classList.toggle('sidecar-collapsed', !open);
-  bOpenSidecar.classList.toggle('hidden', open || !inApp);
-  bottomDock.classList.toggle('hidden', !inApp);
-}
-
+// --- Control Sync ---
 function syncControls(): void {
-  document.querySelectorAll<HTMLButtonElement>('#viewSegmented button').forEach((btn) => {
-    const v = btn.dataset.view as ViewMode;
-    btn.classList.toggle('on', v === state.viewMode || (v === 'split-v' && state.viewMode === 'split-h'));
+  document.querySelectorAll<HTMLButtonElement>('#calamityModeSeg button').forEach((btn) => {
+    btn.classList.toggle('on', btn.dataset.mode === calamityMode);
   });
 
   const rngOmega = $<HTMLInputElement>('rngOmega');
@@ -209,9 +255,15 @@ function syncControls(): void {
   document.body.classList.toggle('mirror-hud', state.mount.windshieldHudMirror);
 
   const isSim = activeSourceKind === 'synthetic';
+  const inApp = startScreen.classList.contains('hidden') && activeSourceKind !== 'none';
+
+  topHudBar.classList.toggle('hidden', !inApp);
+  bottomCenterHud.classList.toggle('hidden', !inApp);
+  conditionCarousel.classList.toggle('hidden', !inApp || !isSim);
+
   $('simSpeedWrap').classList.toggle('hidden', !isSim);
-  $('bOvertakeLeft').classList.toggle('hidden', !isSim);
-  $('bOvertakeRight').classList.toggle('hidden', !isSim);
+  $('bOvertakeLeft').classList.toggle('hidden', !inApp || !isSim);
+  $('bOvertakeRight').classList.toggle('hidden', !inApp || !isSim);
   $('bSimPause').classList.toggle('hidden', !isSim);
   $('lblSrcToggle').textContent = activeSourceKind === 'camera' ? '3D Road' : 'Camera';
 
@@ -237,10 +289,6 @@ function syncControls(): void {
       btn.classList.toggle('on', btn.dataset.scenario === cfg.scenario);
     });
   }
-
-  const inApp = startScreen.classList.contains('hidden') && activeSourceKind !== 'none';
-  bottomDock.classList.toggle('hidden', !inApp);
-  conditionCarousel.classList.toggle('hidden', !inApp || !isSim);
 }
 
 // --- Sources ---
@@ -251,8 +299,6 @@ function enterStage(kind: InputSourceKind, source: FrameSource): void {
   engine?.resetHistory();
 
   startScreen.classList.add('hidden');
-  sidecar.classList.remove('hidden');
-  setSidecarOpen(true);
   videoTransport.classList.toggle('hidden', kind !== 'video');
   syncControls();
 
@@ -400,13 +446,14 @@ function renderLoop(now: number): void {
   const takeoverActive =
     activeSourceKind === 'synthetic' && simulator ? simulator.isTakeoverActive() : false;
 
+  const hideOverlays = state.viewMode === 'raw' || holdRawPeek;
   renderTacticalHud(
     hudCanvas,
     glCanvas,
     state.hud,
-    state.viewMode === 'raw' || holdRawPeek ? [] : activeVruTargets,
-    state.viewMode === 'raw' || holdRawPeek ? null : activeSpeedAssessment,
-    state.viewMode === 'raw' || holdRawPeek ? [] : aiPath,
+    hideOverlays ? [] : activeVruTargets,
+    hideOverlays ? null : activeSpeedAssessment,
+    hideOverlays ? [] : aiPath,
     takeoverActive,
     state.viewMode === 'split-v' && !holdRawPeek ? state.splitPos : null
   );
@@ -415,7 +462,6 @@ function renderLoop(now: number): void {
   if (activeSourceKind === 'synthetic' && simulator) {
     renderTopDown(topDownCanvas, simulator.getTopDown());
 
-    // Turn Indicator Lamps & Mechanical Tick/Tock Sound
     const ind = simulator.getIndicator();
     $('hudTurnLeft').classList.toggle('lit', ind.dir === 'left' && ind.on);
     $('hudTurnRight').classList.toggle('lit', ind.dir === 'right' && ind.on);
@@ -426,7 +472,6 @@ function renderLoop(now: number): void {
       lastIndicatorFlip = -1;
     }
 
-    // Consume Sim Events (Autopilot Takeover / Accident Prevented / Overtake Complete)
     const events = simulator.consumeEvents();
     for (const ev of events) {
       if (ev.type === 'takeover' || ev.type === 'aeb' || ev.type === 'avoid' || ev.type === 'aborted') {
@@ -443,7 +488,6 @@ function renderLoop(now: number): void {
       }
     }
 
-    // Update Bright Red / Green Banner
     const banner = $('autopilotBanner');
     if (now < bannerUntilMs || takeoverActive) {
       banner.classList.remove('hidden');
@@ -487,7 +531,6 @@ function renderLoop(now: number): void {
 
     activeSpeedAssessment = evaluateSafeSpeed(lastVisibilityMeters, lastSpeedKmh, state.adas);
 
-    // Cluster Readouts
     $('adasCurrSpeed').textContent = String(activeSpeedAssessment.currentSpeedKmh);
     $('adasSafeSpeed').textContent = String(activeSpeedAssessment.safeMaxSpeedKmh);
     $('adasVisDist').textContent = `${activeSpeedAssessment.visibilityMeters} m`;
@@ -495,7 +538,7 @@ function renderLoop(now: number): void {
     $('adasAdvisory').textContent = activeSpeedAssessment.advisory;
 
     const pill = $('adasSpeedBadge');
-    const cluster = document.querySelector('.hud-cluster');
+    const dash = $('centerDashHud');
     pill.textContent =
       activeSpeedAssessment.status === 'danger'
         ? 'SLOW DOWN'
@@ -504,10 +547,10 @@ function renderLoop(now: number): void {
           : 'SAFE';
     pill.classList.toggle('danger', activeSpeedAssessment.status === 'danger');
     pill.classList.toggle('warn', activeSpeedAssessment.status === 'caution');
-    cluster?.classList.toggle('danger', activeSpeedAssessment.status === 'danger');
-    cluster?.classList.toggle('warn', activeSpeedAssessment.status === 'caution');
+    dash.classList.toggle('danger', activeSpeedAssessment.status === 'danger');
+    dash.classList.toggle('warn', activeSpeedAssessment.status === 'caution');
 
-    // Speed Limit Sign (3D Road Sign / Vision OCR / GPS OSM)
+    // Speed Limit Sign
     let limitKmh = 80;
     let limitSrc = 'ROAD';
     if (activeSourceKind === 'synthetic' && simulator) {
@@ -532,7 +575,7 @@ function renderLoop(now: number): void {
     $('speedLimitSrc').textContent = limitSrc;
     $('speedLimitSign').classList.toggle('over', lastSpeedKmh > limitKmh + 4);
 
-    // Overtake Hints (Left & Right Arrow Buttons + Counters)
+    // Side Overtakers & Counters
     if (activeSourceKind === 'synthetic' && simulator) {
       const hints = simulator.getOvertakeHints();
       const stats = simulator.getStats();
@@ -745,27 +788,32 @@ function wireEvents(): void {
 
   $('bHome').addEventListener('click', () => {
     startScreen.classList.remove('hidden');
-    sidecar.classList.add('hidden');
-    bOpenSidecar.classList.add('hidden');
-    bottomDock.classList.add('hidden');
+    tunePopover.classList.add('hidden');
+    topHudBar.classList.add('hidden');
+    bottomCenterHud.classList.add('hidden');
+    $('bOvertakeLeft').classList.add('hidden');
+    $('bOvertakeRight').classList.add('hidden');
   });
 
-  $('bCollapseSidecar').addEventListener('click', () => setSidecarOpen(false));
-  bOpenSidecar.addEventListener('click', () => setSidecarOpen(true));
+  $('bToggleTune').addEventListener('click', () => {
+    tunePopover.classList.toggle('hidden');
+    $('bToggleTune').classList.toggle('on', !tunePopover.classList.contains('hidden'));
+  });
+  $('bCloseTune').addEventListener('click', () => {
+    tunePopover.classList.add('hidden');
+    $('bToggleTune').classList.remove('on');
+  });
 
   $('bCarPrev').addEventListener('click', () => stepCarousel(-1));
   $('bCarNext').addEventListener('click', () => stepCarousel(1));
 
-  // Vision Mode Switcher
-  document.querySelectorAll<HTMLButtonElement>('#viewSegmented button').forEach((btn) => {
+  // 3+1 Calamity & Sightline Mode Switcher
+  document.querySelectorAll<HTMLButtonElement>('#calamityModeSeg button').forEach((btn) => {
     btn.addEventListener('click', () => {
-      state.viewMode = btn.dataset.view as ViewMode;
-      syncControls();
-      persist();
+      applyCalamityMode(btn.dataset.mode as CalamityMode);
     });
   });
 
-  // Master Fog Clearing Slider
   const rngOmega = $<HTMLInputElement>('rngOmega');
   rngOmega.addEventListener('input', () => {
     const v = parseFloat(rngOmega.value);
@@ -776,11 +824,9 @@ function wireEvents(): void {
     persist();
   });
 
-  // Left & Right Overtake Buttons
   $('bOvertakeLeft').addEventListener('click', () => triggerOvertake('left'));
   $('bOvertakeRight').addEventListener('click', () => triggerOvertake('right'));
 
-  // Indicator Options
   $<HTMLSelectElement>('selIndicatorMode').addEventListener('change', (e) => {
     const mode = (e.target as HTMLSelectElement).value as 'auto' | 'off';
     simulator?.setIndicatorSettings({ mode });
@@ -828,6 +874,7 @@ function wireEvents(): void {
 
   // Crash SOS
   $('bTestCrash').addEventListener('click', () => startCrashCountdown(6.2));
+  $('bTuneTestCrash').addEventListener('click', () => startCrashCountdown(6.2));
   $('bTriggerSos').addEventListener('click', () => openSosDispatch(0));
   $('bSosCancel').addEventListener('click', cancelCrashCountdown);
   $('bSosNow').addEventListener('click', () => openSosDispatch(6.2));
@@ -844,7 +891,7 @@ function wireEvents(): void {
   $('bStrobeToggle').addEventListener('click', () => $('strobeOverlay').classList.remove('hidden'));
   $('strobeOverlay').addEventListener('click', () => $('strobeOverlay').classList.add('hidden'));
 
-  // Footer Actions
+  // Top Bar Actions
   $('bSrcCamera').addEventListener('click', () => {
     if (activeSourceKind === 'camera') activateSyntheticDemo();
     else void activateLiveCamera();
@@ -891,8 +938,8 @@ function wireEvents(): void {
     }
   });
 
-  // Canvas Gestures (Split Drag & Tap to Collapse)
-  let ptr: { id: number; x: number; y: number; draggingSplit: boolean } | null = null;
+  // Canvas Gestures (Split Drag)
+  let ptr: { id: number; draggingSplit: boolean } | null = null;
   function computeSplitFromPointer(ev: PointerEvent): number {
     const rect = glCanvas.getBoundingClientRect();
     if (!glCanvas.width || !glCanvas.height) return state.splitPos;
@@ -903,7 +950,7 @@ function wireEvents(): void {
   }
 
   glCanvas.addEventListener('pointerdown', (ev) => {
-    ptr = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, draggingSplit: false };
+    ptr = { id: ev.pointerId, draggingSplit: false };
     if (state.viewMode === 'split-v') {
       const candidate = computeSplitFromPointer(ev);
       if (Math.abs(candidate - state.splitPos) < 0.08) {
@@ -922,9 +969,7 @@ function wireEvents(): void {
   });
   glCanvas.addEventListener('pointerup', (ev) => {
     if (!ptr || ptr.id !== ev.pointerId) return;
-    const dist = Math.hypot(ev.clientX - ptr.x, ev.clientY - ptr.y);
     if (ptr.draggingSplit) persist();
-    else if (dist < 10 && startScreen.classList.contains('hidden')) setSidecarOpen(sidecarCollapsed);
     ptr = null;
   });
   glCanvas.addEventListener('pointercancel', () => {
@@ -949,11 +994,7 @@ function wireEvents(): void {
     if (ev.key === 'ArrowRight' && activeSourceKind === 'synthetic') stepCarousel(1);
     else if (ev.key === 'ArrowLeft' && activeSourceKind === 'synthetic') stepCarousel(-1);
     else if (k === 'o') triggerOvertake();
-    else if (k === 'c') {
-      state.viewMode = state.viewMode === 'split-v' ? 'enhanced' : 'split-v';
-      syncControls();
-      persist();
-    } else if (k === 't') setSidecarOpen(sidecarCollapsed);
+    else if (k === 'c') applyCalamityMode(calamityMode === 'compare' ? 'sightline' : 'compare');
     else if (k === 'm') $('bMirrorHud').click();
     else if (k === 's') takeSnapshot();
     else if (k === 'f') toggleFullscreen();

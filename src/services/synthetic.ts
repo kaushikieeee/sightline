@@ -1341,6 +1341,9 @@ export class SyntheticFogSimulator {
 
   public updateConfig(patch: Partial<SimulatorConfig>): SimulatorConfig {
     this.config = { ...this.config, ...patch };
+    if (this.renderer && (patch.fogDensity !== undefined || patch.daylight !== undefined || patch.streetlamps !== undefined)) {
+      this.applyAtmosphere();
+    }
     return this.getConfig();
   }
 

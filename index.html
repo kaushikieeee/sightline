@@ -12,17 +12,101 @@
   <title>Sightline · ADAS Cockpit</title>
 </head>
 <body>
-  <a class="skip-link" href="#sidecar">Skip to HUD</a>
-
   <video id="vid" playsinline muted autoplay></video>
   <input id="photoInput" type="file" accept="image/*" hidden />
   <input id="videoInput" type="file" accept="video/*" hidden />
 
   <div id="appShell" class="app-shell">
-    <!-- Full-Viewport Road Stage -->
     <main id="stage" class="stage" aria-label="Road view">
       <canvas id="cv" aria-label="Processed road view"></canvas>
       <canvas id="hudCv" aria-hidden="true"></canvas>
+
+      <!-- Top-Left Minimal Floating Bar (Source, FPS, Quick Actions, Settings Popover) -->
+      <div id="topHudBar" class="top-hud-bar hidden">
+        <button id="bHome" type="button" class="top-pill-btn" title="Back to start screen">
+          <span class="sc-aod-dot" aria-hidden="true"></span>
+          <span>Sightline</span>
+          <span class="top-meta"><span id="sourceLabel">3D Road</span> · <span id="fpsReadout" class="tnum">-- fps</span></span>
+        </button>
+
+        <div class="top-actions">
+          <button id="bSrcCamera" type="button" class="top-icon-btn" title="Switch to Live Camera">
+            <span id="lblSrcToggle">Camera</span>
+          </button>
+          <button id="bSrcPhoto" type="button" class="top-icon-btn" title="Test with Photo">Photo</button>
+          <button id="bSimPause" type="button" class="top-icon-btn" title="Pause / Resume">Pause</button>
+          <button id="bTestCrash" type="button" class="top-icon-btn top-sos-btn" title="Simulate Crash SOS">SOS</button>
+          <button id="bToggleTune" type="button" class="top-icon-btn" title="Tuning &amp; Audio Options">Options</button>
+          <button id="bSnap" type="button" class="top-icon-btn" title="Save Snapshot (S)">Save</button>
+          <button id="bFull" type="button" class="top-icon-btn" title="Fullscreen (F)">Full</button>
+        </div>
+      </div>
+
+      <!-- Compact Floating Options Popover (Zero Sidecar) -->
+      <div id="tunePopover" class="tune-popover hidden" role="dialog" aria-label="ADAS &amp; Audio Options">
+        <div class="tune-head">
+          <span>Cockpit Options</span>
+          <button id="bCloseTune" type="button" class="icon-btn" aria-label="Close options">✕</button>
+        </div>
+        <label class="ctrl-slider">
+          <span class="ctrl-label">Fog Clearing</span>
+          <span id="valOmega" class="ctrl-val tnum">88%</span>
+          <input id="rngOmega" type="range" min="0" max="1" step="0.01" value="0.88" />
+        </label>
+        <label id="simSpeedWrap" class="ctrl-slider">
+          <span class="ctrl-label">Road Speed</span>
+          <span id="valSimSpeed" class="ctrl-val tnum">68 km/h</span>
+          <input id="rngSimSpeed" type="range" min="20" max="140" step="2" value="68" />
+        </label>
+        <div class="ctrl-grid-2">
+          <label class="ctrl-mini">
+            <span class="ctrl-label">Indicator</span>
+            <select id="selIndicatorMode">
+              <option value="auto">Auto Signal</option>
+              <option value="off">Silent / Off</option>
+            </select>
+          </label>
+          <label class="ctrl-mini">
+            <span class="ctrl-label">Tick Sound</span>
+            <select id="selTickStyle">
+              <option value="classic">Classic Relay</option>
+              <option value="soft">Soft Chime</option>
+              <option value="off">Muted</option>
+            </select>
+          </label>
+        </div>
+        <div class="ctrl-grid-2" style="margin-top:8px;">
+          <label class="ctrl-mini">
+            <span class="ctrl-label">Vehicle</span>
+            <select id="selVehicleClass">
+              <option value="car">Car / SUV</option>
+              <option value="two-wheeler">Two-Wheeler</option>
+              <option value="truck">Heavy Truck</option>
+            </select>
+          </label>
+          <div class="ctrl-mini" style="justify-content:flex-end;">
+            <button id="bMirrorHud" type="button" class="btn-soft" style="height:30px;">Windshield Flip</button>
+          </div>
+        </div>
+        <div style="margin-top:10px;border-top:1px solid var(--border-faint);padding-top:8px;">
+          <label class="ctrl-toggle">
+            <span>Object &amp; Sign Detection</span>
+            <input id="chkVruDetect" type="checkbox" class="switch" checked />
+          </label>
+          <label class="ctrl-toggle" style="margin-bottom:4px;">
+            <span>Voice Warnings</span>
+            <input id="chkVoiceAlerts" type="checkbox" class="switch" />
+          </label>
+          <div class="tune-meta">
+            <span id="gpsStatusHint">GPS ready</span> · <span id="vruCountHint">Clear</span>
+          </div>
+          <div id="vruStatusList" class="vru-list">No hazards ahead.</div>
+          <div class="chip-grid-2" style="margin-top:8px;">
+            <button id="bTriggerSos" type="button" class="btn-solid-sm">Instant SOS</button>
+            <button id="bTuneTestCrash" type="button" class="btn-soft">Test Impact</button>
+          </div>
+        </div>
+      </div>
 
       <div id="statusBadge" class="status-badge hidden" role="status" aria-live="polite"></div>
 
@@ -40,34 +124,108 @@
         </div>
       </div>
 
-      <button id="bOpenSidecar" type="button" class="reopen-pill hidden" aria-label="Show HUD">
-        <svg class="ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6">
-          <rect x="2.5" y="3.5" width="15" height="13" rx="2"/>
-          <line x1="12.5" y1="3.5" x2="12.5" y2="16.5"/>
-        </svg>
-        <span>HUD</span>
+      <!-- Left & Right Overtake Controls on Either Side of the Screen -->
+      <button id="bOvertakeLeft" type="button" class="side-overtake side-overtake-left hidden" aria-label="Overtake left">
+        <span class="ov-arrow-row">
+          <svg class="ov-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+            <path d="M15 5l-7 7 7 7" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M8 12h12" stroke-linecap="round"/>
+          </svg>
+          <span class="ov-dir">PASS LEFT</span>
+        </span>
+        <span id="hintOvertakeLeft" class="ov-hint">Clear · Safe</span>
       </button>
 
-      <!-- Prominent Bottom Mode Dock (Road Conditions + View Mode Switcher) -->
-      <div id="bottomDock" class="bottom-dock hidden" aria-label="Mode dock">
-        <nav id="conditionCarousel" class="condition-carousel" aria-label="Road conditions">
-          <button id="bCarPrev" type="button" class="car-arrow" aria-label="Previous condition">
-            <svg class="ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8">
-              <path d="M10 3.5L5.5 8 10 12.5" stroke-linecap="round" stroke-linejoin="round"/>
-            </svg>
-          </button>
-          <div id="carouselTrack" class="carousel-track"></div>
-          <button id="bCarNext" type="button" class="car-arrow" aria-label="Next condition">
-            <svg class="ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8">
-              <path d="M6 3.5L10.5 8 6 12.5" stroke-linecap="round" stroke-linejoin="round"/>
-            </svg>
-          </button>
-        </nav>
+      <button id="bOvertakeRight" type="button" class="side-overtake side-overtake-right hidden" aria-label="Overtake right">
+        <span class="ov-arrow-row">
+          <span class="ov-dir">PASS RIGHT</span>
+          <svg class="ov-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+            <path d="M9 5l7 7-7 7" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="M4 12h12" stroke-linecap="round"/>
+          </svg>
+        </span>
+        <span id="hintOvertakeRight" class="ov-hint">Check lane</span>
+      </button>
 
-        <div id="viewSegmented" class="dock-view-seg" role="group" aria-label="Vision mode">
-          <button type="button" data-view="enhanced" class="on">Sightline</button>
-          <button type="button" data-view="split-v">Compare</button>
-          <button type="button" data-view="raw">Original</button>
+      <!-- Bottom-Center Car Dashboard HUD + Calamity/Sightline Mode Dock (No Pillars, No Sidecar) -->
+      <div id="bottomCenterHud" class="bottom-center-hud hidden" aria-label="Car Dashboard HUD">
+        <!-- Center Instrument Cluster -->
+        <div id="centerDashHud" class="center-dash-hud">
+          <!-- Left Turn Indicator -->
+          <div id="hudTurnLeft" class="dash-turn-lamp" title="Left indicator">
+            <svg viewBox="0 0 24 24" fill="currentColor">
+              <path d="M13 4L4 12l9 8v-5h7v-6h-7V4z"/>
+            </svg>
+          </div>
+
+          <!-- Center Speed, Safe Max, Speed Limit Sign -->
+          <div class="dash-speed-core">
+            <div class="dash-gear-speed">
+              <span class="cluster-gear">D</span>
+              <div class="dash-speed-stack">
+                <span class="cluster-speed tnum" id="adasCurrSpeed">68</span>
+                <span class="cluster-unit">KM/H · SAFE <strong id="adasSafeSpeed" class="tnum">54</strong></span>
+              </div>
+            </div>
+
+            <div class="dash-meta-col">
+              <div class="dash-pill-row">
+                <span id="adasSpeedBadge" class="cluster-pill">SAFE</span>
+                <span id="overtakeAdvice" class="dash-advice">Ready</span>
+              </div>
+              <div class="dash-metrics-row">
+                <span>Vis <strong id="adasVisDist" class="tnum">— m</strong></span>
+                <span>Stop <strong id="adasStopDist" class="tnum">— m</strong></span>
+                <span class="stat-inline-ok">Pass <strong id="statOvertakes" class="tnum">0</strong></span>
+                <span class="stat-inline-alert">Saved <strong id="statPrevented" class="tnum">0</strong></span>
+              </div>
+              <div class="adas-advisory" id="adasAdvisory">Safe speed for current visibility</div>
+            </div>
+
+            <!-- Speed Limit Sign -->
+            <div class="speed-sign-wrap" title="Detected speed limit">
+              <div class="speed-sign" id="speedLimitSign">
+                <span id="speedLimitVal" class="tnum">80</span>
+              </div>
+              <div class="speed-sign-src" id="speedLimitSrc">ROAD</div>
+            </div>
+          </div>
+
+          <!-- Compact Top-Down FSD Surround Radar -->
+          <div class="dash-radar-wrap">
+            <canvas id="topDownCv" width="160" height="86" aria-label="Top-down traffic radar"></canvas>
+          </div>
+
+          <!-- Right Turn Indicator -->
+          <div id="hudTurnRight" class="dash-turn-lamp" title="Right indicator">
+            <svg viewBox="0 0 24 24" fill="currentColor">
+              <path d="M11 4l9 8-9 8v-5H4v-6h7V4z"/>
+            </svg>
+          </div>
+        </div>
+
+        <!-- Mode Dock: Without Calamities / With Calamities / Calamities + Sightline / Compare + Road Conditions -->
+        <div class="dock-bars">
+          <div id="calamityModeSeg" class="dock-view-seg" role="group" aria-label="Calamity and Sightline modes">
+            <button type="button" data-mode="clear">Without Calamities</button>
+            <button type="button" data-mode="calamities">With Calamities</button>
+            <button type="button" data-mode="sightline" class="on">Calamities + Sightline</button>
+            <button type="button" data-mode="compare">Compare</button>
+          </div>
+
+          <nav id="conditionCarousel" class="condition-carousel" aria-label="Road conditions">
+            <button id="bCarPrev" type="button" class="car-arrow" aria-label="Previous condition">
+              <svg class="ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8">
+                <path d="M10 3.5L5.5 8 10 12.5" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </button>
+            <div id="carouselTrack" class="carousel-track"></div>
+            <button id="bCarNext" type="button" class="car-arrow" aria-label="Next condition">
+              <svg class="ico-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8">
+                <path d="M6 3.5L10.5 8 6 12.5" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </button>
+          </nav>
         </div>
       </div>
 
@@ -78,240 +236,6 @@
         <span id="vidTime" class="tnum">00:00 / 00:00</span>
       </div>
     </main>
-
-    <!-- Transparent Always-On-Display Tesla-Style HUD Sidecar -->
-    <aside id="sidecar" class="sidecar hidden" aria-label="Sightline Always-On HUD">
-      <!-- HUD Header: Brand + Turn Indicator Lamps + Collapse -->
-      <div class="sc-header">
-        <button id="bHome" type="button" class="sc-brand" title="Back to start screen">
-          <span class="sc-aod-dot" aria-hidden="true"></span>
-          <div>
-            <div class="sc-brand-title">Sightline <span class="sc-badge-aod">AOD</span></div>
-            <div class="sc-brand-meta">
-              <span id="sourceLabel">3D Road</span> · <span id="fpsReadout" class="tnum">-- fps</span>
-            </div>
-          </div>
-        </button>
-
-        <!-- Blinking Turn Indicator Lamps in HUD -->
-        <div class="hud-turn-lamps" aria-label="Turn indicators">
-          <span id="hudTurnLeft" class="turn-lamp" title="Left indicator">
-            <svg viewBox="0 0 20 20" fill="currentColor">
-              <path d="M11 3L3 10l8 7v-4.5h6v-5h-6V3z"/>
-            </svg>
-          </span>
-          <span id="hudTurnRight" class="turn-lamp" title="Right indicator">
-            <svg viewBox="0 0 20 20" fill="currentColor">
-              <path d="M9 3l8 7-8 7v-4.5H3v-5h6V3z"/>
-            </svg>
-          </span>
-        </div>
-
-        <button id="bCollapseSidecar" type="button" class="icon-btn" title="Hide HUD (T)" aria-label="Hide HUD">
-          <svg class="ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6">
-            <rect x="2.5" y="3.5" width="15" height="13" rx="2"/>
-            <line x1="12.5" y1="3.5" x2="12.5" y2="16.5"/>
-            <path d="M6.5 8l2 2-2 2" stroke-linecap="round" stroke-linejoin="round"/>
-          </svg>
-        </button>
-      </div>
-
-      <div class="sc-body">
-        <!-- 1. Tesla-Style Cluster: Speed, Gear, Speed Limit Sign (Vision + GPS), Safe Max -->
-        <section class="hud-cluster">
-          <div class="cluster-top">
-            <div class="cluster-speed-block">
-              <div class="cluster-gear">D</div>
-              <div>
-                <div class="cluster-speed tnum" id="adasCurrSpeed">68</div>
-                <div class="cluster-unit">KM/H · SAFE <strong id="adasSafeSpeed" class="tnum">54</strong></div>
-              </div>
-            </div>
-
-            <!-- Speed Limit Sign (Camera Vision + GPS) -->
-            <div class="speed-sign-wrap" title="Detected speed limit">
-              <div class="speed-sign" id="speedLimitSign">
-                <span id="speedLimitVal" class="tnum">80</span>
-              </div>
-              <div class="speed-sign-src" id="speedLimitSrc">SIGN</div>
-            </div>
-          </div>
-
-          <div class="cluster-metrics">
-            <span>Vis <strong id="adasVisDist" class="tnum">— m</strong></span>
-            <span>Stop <strong id="adasStopDist" class="tnum">— m</strong></span>
-            <span id="adasSpeedBadge" class="cluster-pill">SAFE</span>
-          </div>
-          <div class="adas-advisory" id="adasAdvisory">Safe speed for current visibility</div>
-        </section>
-
-        <!-- 2. Tesla FSD Top-Down Surround Canvas + Live Stats -->
-        <section class="hud-topdown-card">
-          <div class="topdown-wrap">
-            <canvas id="topDownCv" width="320" height="176" aria-label="Top-down traffic radar"></canvas>
-            <div class="topdown-stats">
-              <div class="stat-chip stat-ok">
-                <span class="stat-num tnum" id="statOvertakes">0</span>
-                <span class="stat-lbl">Overtakes</span>
-              </div>
-              <div class="stat-chip stat-alert">
-                <span class="stat-num tnum" id="statPrevented">0</span>
-                <span class="stat-lbl">Prevented</span>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <!-- 3. Left & Right Overtake Arrows with Hint Text Beneath -->
-        <section class="sc-section">
-          <div class="sc-label-row">
-            <span class="sc-section-title">Lane Change &amp; Overtake</span>
-            <span class="sc-hint" id="overtakeAdvice">Ready</span>
-          </div>
-          <div class="overtake-dual-grid">
-            <button id="bOvertakeLeft" type="button" class="overtake-arrow-btn" aria-label="Overtake left">
-              <span class="ov-arrow-row">
-                <svg class="ov-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-                  <path d="M15 5l-7 7 7 7" stroke-linecap="round" stroke-linejoin="round"/>
-                  <path d="M8 12h12" stroke-linecap="round"/>
-                </svg>
-                <span class="ov-dir">PASS LEFT</span>
-              </span>
-              <span id="hintOvertakeLeft" class="ov-hint">Clear · Safe</span>
-            </button>
-
-            <button id="bOvertakeRight" type="button" class="overtake-arrow-btn" aria-label="Overtake right">
-              <span class="ov-arrow-row">
-                <span class="ov-dir">PASS RIGHT</span>
-                <svg class="ov-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-                  <path d="M9 5l7 7-7 7" stroke-linecap="round" stroke-linejoin="round"/>
-                  <path d="M4 12h12" stroke-linecap="round"/>
-                </svg>
-              </span>
-              <span id="hintOvertakeRight" class="ov-hint">Check lane</span>
-            </button>
-          </div>
-        </section>
-
-        <!-- 4. Fog Clearing, Speed, Indicator Options & Vehicle -->
-        <section class="sc-section">
-          <div class="sc-card">
-            <label class="ctrl-slider">
-              <span class="ctrl-label">Fog Clearing</span>
-              <span id="valOmega" class="ctrl-val tnum">88%</span>
-              <input id="rngOmega" type="range" min="0" max="1" step="0.01" value="0.88" />
-            </label>
-            <label id="simSpeedWrap" class="ctrl-slider">
-              <span class="ctrl-label">Road Speed</span>
-              <span id="valSimSpeed" class="ctrl-val tnum">68 km/h</span>
-              <input id="rngSimSpeed" type="range" min="20" max="140" step="2" value="68" />
-            </label>
-            <div class="ctrl-grid-2">
-              <label class="ctrl-mini">
-                <span class="ctrl-label">Indicator</span>
-                <select id="selIndicatorMode">
-                  <option value="auto">Auto Signal</option>
-                  <option value="off">Silent / Off</option>
-                </select>
-              </label>
-              <label class="ctrl-mini">
-                <span class="ctrl-label">Tick Sound</span>
-                <select id="selTickStyle">
-                  <option value="classic">Classic Relay</option>
-                  <option value="soft">Soft Chime</option>
-                  <option value="off">Muted</option>
-                </select>
-              </label>
-            </div>
-            <div class="ctrl-grid-2" style="margin-top:8px;">
-              <label class="ctrl-mini">
-                <span class="ctrl-label">Vehicle</span>
-                <select id="selVehicleClass">
-                  <option value="car">Car / SUV</option>
-                  <option value="two-wheeler">Two-Wheeler</option>
-                  <option value="truck">Heavy Truck</option>
-                </select>
-              </label>
-              <div class="ctrl-mini" style="justify-content:flex-end;">
-                <button id="bSimPause" type="button" class="btn-soft" style="height:30px;">Pause</button>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <!-- 5. Rider, Pedestrian & Vision Detection -->
-        <section class="sc-section">
-          <div class="sc-label-row">
-            <span class="sc-section-title">Hazards &amp; Voice</span>
-            <span class="sc-hint" id="vruCountHint">Clear</span>
-          </div>
-          <div class="sc-card">
-            <label class="ctrl-toggle">
-              <span>Object &amp; Sign Detection</span>
-              <input id="chkVruDetect" type="checkbox" class="switch" checked />
-            </label>
-            <label class="ctrl-toggle" style="margin-bottom:4px;">
-              <span>Voice Warnings (Rider Mode)</span>
-              <input id="chkVoiceAlerts" type="checkbox" class="switch" />
-            </label>
-            <div id="vruStatusList" class="vru-list">No hazards ahead.</div>
-          </div>
-        </section>
-
-        <!-- 6. Emergency Crash Care -->
-        <section class="sc-section">
-          <div class="sc-label-row">
-            <span class="sc-section-title">Crash Care SOS</span>
-            <span class="sc-hint" id="gpsStatusHint">GPS ready</span>
-          </div>
-          <div class="sc-card">
-            <div class="chip-grid-2">
-              <button id="bTestCrash" type="button" class="btn-solid-sm">Simulate Crash</button>
-              <button id="bTriggerSos" type="button" class="btn-soft">Instant SOS</button>
-            </div>
-          </div>
-        </section>
-      </div>
-
-      <!-- Compact Utility Footer -->
-      <footer class="sc-footer" aria-label="Quick actions">
-        <button id="bSrcCamera" type="button" class="foot-btn" title="Switch to Live Camera">
-          <svg class="ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5">
-            <rect x="2.5" y="5" width="15" height="11" rx="2"/>
-            <circle cx="10" cy="10.5" r="2.8"/>
-            <path d="M7 5l1.2-2h3.6L13 5"/>
-          </svg>
-          <span id="lblSrcToggle">Camera</span>
-        </button>
-        <button id="bSrcPhoto" type="button" class="foot-btn" title="Test with Photo">
-          <svg class="ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5">
-            <rect x="3" y="4" width="14" height="12" rx="2"/>
-            <circle cx="7.5" cy="8" r="1.2" fill="currentColor" stroke="none"/>
-            <path d="M3.5 14l4-4 3 3 2.5-2.5L16.5 14" stroke-linejoin="round"/>
-          </svg>
-          <span>Photo</span>
-        </button>
-        <button id="bMirrorHud" type="button" class="foot-btn" title="Flip for Windshield (M)">
-          <svg class="ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5">
-            <line x1="10" y1="3" x2="10" y2="17" stroke-dasharray="2 2"/>
-            <path d="M7.5 6.5L3.5 10l4 3.5M12.5 6.5l4 3.5-4 3.5" stroke-linecap="round" stroke-linejoin="round"/>
-          </svg>
-          <span>Flip</span>
-        </button>
-        <button id="bSnap" type="button" class="foot-btn" title="Save Snapshot (S)">
-          <svg class="ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5">
-            <path d="M10 3v9m0 0l-3.5-3.5M10 12l3.5-3.5M4 15.5h12" stroke-linecap="round" stroke-linejoin="round"/>
-          </svg>
-          <span>Save</span>
-        </button>
-        <button id="bFull" type="button" class="foot-btn" title="Fullscreen (F)">
-          <svg class="ico" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5">
-            <path d="M3.5 7.5V3.5h4M16.5 7.5V3.5h-4M3.5 12.5v4h4M16.5 12.5v4h-4" stroke-linecap="round" stroke-linejoin="round"/>
-          </svg>
-          <span>Full</span>
-        </button>
-      </footer>
-    </aside>
   </div>
 
   <!-- Launch Screen floating over Live 3D Foggy Road -->
@@ -324,7 +248,7 @@
 
       <h1 id="launchTitle">See clearer in fog.</h1>
       <p class="launch-lead">
-        Real-time fog clearing, Tesla-style HUD, vision &amp; GPS speed-limit detection, safe-overtake autopilot, rider shield, and Golden-Hour Crash SOS.
+        Real-time fog clearing, center car-dashboard HUD, vision &amp; GPS speed-limit detection, safe-overtake autopilot, rider shield, and Golden-Hour Crash SOS.
       </p>
 
       <div class="launch-cta-row">
