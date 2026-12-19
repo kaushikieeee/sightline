@@ -11,19 +11,38 @@
 
 export class CarAudioSynth {
   private ctx: AudioContext | null = null;
+  private masterBus: AudioNode | null = null;
   private lastCautionAt = 0;
   private lastTakeoverAt = 0;
   private lastIndicatorAt = 0;
   private indicatorPhase = false;
 
-  /** Unlocks or initializes the Web Audio context on user interaction. */
+  /**
+   * Unlocks Web Audio and mounts a DC-blocking highpass bus + silent keep-alive
+   * so macOS CoreAudio / Bluetooth DACs never tear down and pop when TTS finishes.
+   */
   public unlock(): void {
     try {
       const Ctx =
         window.AudioContext ||
         (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!Ctx) return;
-      if (!this.ctx) this.ctx = new Ctx();
+      if (!this.ctx) {
+        this.ctx = new Ctx();
+        const dcBlocker = this.ctx.createBiquadFilter();
+        dcBlocker.type = 'highpass';
+        dcBlocker.frequency.value = 35;
+        dcBlocker.connect(this.ctx.destination);
+        this.masterBus = dcBlocker;
+
+        // Zero-gain keep-alive prevents hardware audio route teardown pop after speechSynthesis ends
+        const keepAliveOsc = this.ctx.createOscillator();
+        const silentGain = this.ctx.createGain();
+        silentGain.gain.value = 0;
+        keepAliveOsc.connect(silentGain);
+        silentGain.connect(this.ctx.destination);
+        keepAliveOsc.start();
+      }
       if (this.ctx.state === 'suspended') {
         void this.ctx.resume();
       }
@@ -53,14 +72,20 @@ export class CarAudioSynth {
       osc.frequency.exponentialRampToValueAtTime(endFreq, now + duration);
     }
 
-    gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.linearRampToValueAtTime(volume, now + 0.012);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+    gain.gain.setValueAtTime(0, now);
+    gain.gain.linearRampToValueAtTime(volume, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.0005, now + duration);
+    // Smooth ramp to exact zero before osc.stop() eliminates waveform step pops
+    gain.gain.linearRampToValueAtTime(0, now + duration + 0.018);
 
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.masterBus ?? ctx.destination);
     osc.start(now);
-    osc.stop(now + duration + 0.02);
+    osc.stop(now + duration + 0.03);
+    osc.onended = () => {
+      osc.disconnect();
+      gain.disconnect();
+    };
   }
 
   /** Warm ascending Tesla/EV-style Autopilot engage dual chime (C5 -> G5). */

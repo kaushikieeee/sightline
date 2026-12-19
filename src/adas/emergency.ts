@@ -171,17 +171,19 @@ export class EmergencyAndAudioService {
     }
   }
 
-  /** Speaks a concise audio-first driving advisory (ideal for two-wheeler riders). */
+  /** Speaks a concise audio-first driving advisory without abrupt stream cancellation pops. */
   public speakAdvisory(message: string, minIntervalMs = 5500): void {
     const now = performance.now();
     if (now - this.lastVoiceAt < minIntervalMs) return;
-    this.lastVoiceAt = now;
     try {
       if (!('speechSynthesis' in window)) return;
-      window.speechSynthesis.cancel();
+      // Never violently cancel an in-flight utterance (causes CoreAudio DAC pops on macOS/iOS)
+      if (window.speechSynthesis.speaking || window.speechSynthesis.pending) return;
+      this.lastVoiceAt = now;
       const u = new SpeechSynthesisUtterance(message);
-      u.rate = 1.08;
+      u.rate = 1.04;
       u.pitch = 1.0;
+      u.volume = 0.85;
       window.speechSynthesis.speak(u);
     } catch {
       // Ignore unsupported speech synthesis
