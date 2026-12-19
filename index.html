@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+  <meta name="theme-color" content="#000000" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="description" content="Sightline — Real-time on-device WebGL atmospheric dehazing, road-geometry enhancement, and low-visibility optical instrument by Kaushik." />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <title>SIGHTLINE — Optical Dehazing Instrument</title>
+</head>
+<body>
+  <a class="skip-link" href="#bar">Skip to instrument controls</a>
+
+  <!-- Optical Viewport Stage -->
+  <main id="stage" aria-label="Optical viewport">
+    <canvas id="cv" aria-label="Processed optical output"></canvas>
+    <canvas id="hudCv" aria-hidden="true"></canvas>
+
+    <!-- Quad Mode Corner Labels -->
+    <div id="quadLabels" class="quad-labels hidden" aria-hidden="true">
+      <span class="ql tl">01 // RAW SENSOR</span>
+      <span class="ql tr">02 // TRANSMISSION t(x)</span>
+      <span class="ql bl">03 // STRUCTURAL EDGES</span>
+      <span class="ql br">04 // SIGHTLINE OUTPUT</span>
+    </div>
+
+    <!-- Recording & Hold-to-Peek Status Pill -->
+    <div id="statusBadge" class="status-badge hidden" role="status" aria-live="polite"></div>
+  </main>
+
+  <!-- Hidden Media Sources -->
+  <video id="vid" playsinline muted autoplay></video>
+  <input id="photoInput" type="file" accept="image/*" hidden />
+  <input id="videoInput" type="file" accept="video/*" hidden />
+  <input id="presetImportInput" type="file" accept="application/json,.json" hidden />
+
+  <!-- Top Command Rail -->
+  <header id="bar" class="top-rail hidden" role="toolbar" aria-label="Sightline primary controls">
+    <div class="rail-brand" title="Return to Source Console" id="bHome" role="button" tabindex="0">
+      <span class="brand-mark"></span>
+      <span class="brand-text">SIGHTLINE</span>
+    </div>
+
+    <span class="rail-sep" aria-hidden="true"></span>
+
+    <!-- Scenario Presets -->
+    <div id="presetStrip" class="preset-strip" role="group" aria-label="Optical presets"></div>
+
+    <span class="rail-sep" aria-hidden="true"></span>
+
+    <!-- Viewport & Hardware Controls -->
+    <div class="rail-actions" role="group" aria-label="Instrument actions">
+      <button id="bViewMode" type="button" title="Cycle Diagnostic View Mode (C)">
+        <span class="k-tag">VIEW</span> <span id="lblViewMode">ENH</span>
+      </button>
+      <button id="bHudToggle" type="button" title="Toggle Reticle & Telemetry HUD (H)">
+        <span class="k-tag">HUD</span>
+      </button>
+      <button id="bMirrorHud" type="button" title="Windshield HUD Reflection Mirror (M)">
+        <span class="k-tag">HUD-MIRROR</span>
+      </button>
+      <button id="bTorch" type="button" class="hidden" title="Toggle Hardware Camera Torch">
+        <span class="k-tag">TORCH</span>
+      </button>
+      <button id="bLens" type="button" class="hidden" title="Cycle Camera Lens">
+        <span class="k-tag">LENS</span>
+      </button>
+      <button id="bSnap" type="button" title="Export PNG Frame Snapshot (S)">
+        <span class="k-tag">SNAP</span>
+      </button>
+      <button id="bRec" type="button" title="Record Processed Video Clip (R)">
+        <span class="k-tag" id="lblRec">REC</span>
+      </button>
+      <button id="bTune" type="button" title="Open 42-Parameter Optical Inspector (T)">
+        <span class="k-tag">INSPECTOR</span>
+      </button>
+      <button id="bFull" type="button" title="Toggle Fullscreen (F)">
+        <span class="k-tag">FULL</span>
+      </button>
+      <button id="bHelp" type="button" title="Keyboard Shortcuts & Reference (?)">
+        <span class="k-tag">?</span>
+      </button>
+    </div>
+
+    <div class="rail-fps" id="fpsReadout" aria-live="off">-- FPS</div>
+  </header>
+
+  <!-- Video Playback Transport Bar (shown when testing with uploaded dashcam video) -->
+  <div id="videoTransport" class="video-transport hidden" role="region" aria-label="Video playback controls">
+    <button id="bVidPlay" type="button">PAUSE</button>
+    <input id="vidScrub" type="range" min="0" max="1000" value="0" aria-label="Video timeline" />
+    <span id="vidTime" class="mono">00:00 / 00:00</span>
+  </div>
+
+  <!-- Bottom-Left Live Telemetry & 256-Bin Luminance Histogram -->
+  <aside id="telemetryCard" class="telemetry-card hidden" aria-label="Live radiometric telemetry">
+    <div class="tele-header">
+      <span>RADIOMETRIC TELEMETRY</span>
+      <span id="teleGlVer">WEBGL2</span>
+    </div>
+    <canvas id="histCv" width="256" height="54" aria-label="256-bin luminance histogram"></canvas>
+    <div class="tele-grid">
+      <div><span class="tk">RES</span><span id="teleRes" class="tv">----×----</span></div>
+      <div><span class="tk">FRAME</span><span id="teleMs" class="tv">--.- ms</span></div>
+      <div><span class="tk">AIRLIGHT A</span><span id="teleAir" class="tv">0.00</span></div>
+      <div><span class="tk">MEAN Y</span><span id="teleLum" class="tv">0.00</span></div>
+      <div><span class="tk">SHD CLIP</span><span id="teleShd" class="tv">0.0%</span></div>
+      <div><span class="tk">HLT CLIP</span><span id="teleHlt" class="tv">0.0%</span></div>
+    </div>
+  </aside>
+
+  <!-- Right-Side Multi-Tab Optical Inspector Drawer -->
+  <aside id="inspector" class="inspector hidden" aria-label="Optical parameter inspector">
+    <div class="insp-header">
+      <div>
+        <div class="insp-eyebrow">OPTICAL PIPELINE INSPECTOR</div>
+        <div class="insp-title" id="inspActivePreset">DENSE FOG</div>
+      </div>
+      <div class="insp-header-btns">
+        <button id="bResetAll" type="button" title="Reset active preset parameters">RESET</button>
+        <button id="bCloseInsp" type="button" aria-label="Close inspector">✕</button>
+      </div>
+    </div>
+
+    <!-- Inspector Top Tabs: Pipeline | System & HUD | Presets & I/O | Source -->
+    <nav class="insp-tabs" role="tablist" aria-label="Inspector sections">
+      <button type="button" role="tab" data-tab="params" class="on" aria-selected="true">OPTICS (42)</button>
+      <button type="button" role="tab" data-tab="system" aria-selected="false">HUD &amp; MOUNT</button>
+      <button type="button" role="tab" data-tab="presets" aria-selected="false">PRESETS</button>
+      <button type="button" role="tab" data-tab="source" aria-selected="false">SOURCE</button>
+    </nav>
+
+    <!-- Tab 1: 42 Optical Shader Parameters (8 Collapsible Groups + Search Filter) -->
+    <div id="tab-params" class="insp-panel">
+      <div class="param-search-wrap">
+        <input id="paramSearch" type="search" placeholder="Filter 42 optical parameters..." aria-label="Filter optical parameters" />
+      </div>
+      <div id="paramGroupsContainer"></div>
+    </div>
+
+    <!-- Tab 2: Viewport, Resolution, Physical Mount & Tactical HUD Options -->
+    <div id="tab-system" class="insp-panel hidden">
+      <section class="sys-block">
+        <h3>VIEWPORT &amp; DIAGNOSTICS</h3>
+        <label class="ctrl-row">
+          <span class="ctrl-label">Diagnostic View Mode</span>
+          <select id="selViewMode">
+            <option value="enhanced">01 — Enhanced Sightline</option>
+            <option value="split-v">02 — Vertical Split (Raw | Enhanced)</option>
+            <option value="split-h">03 — Horizontal Split (Raw / Enhanced)</option>
+            <option value="quad">04 — Quad 2×2 Telemetry Matrix</option>
+            <option value="transmission">05 — Atmospheric Transmission t(x)</option>
+            <option value="edges">06 — Structural Edge Radar (B&amp;W)</option>
+            <option value="raw">07 — Raw Sensor Bypass</option>
+          </select>
+        </label>
+        <label class="ctrl-row">
+          <span class="ctrl-label">Internal Resolution Ceiling</span>
+          <select id="selResTier">
+            <option value="640">640px — Ultra-Fast Low Power</option>
+            <option value="960">960px — Balanced Mobile</option>
+            <option value="1280">1280px — HD Standard</option>
+            <option value="1920">1920px — Full HD Precision</option>
+          </select>
+        </label>
+        <label class="ctrl-toggle">
+          <span>Auto FPS Resolution Governor</span>
+          <input id="chkAutoGov" type="checkbox" />
+        </label>
+      </section>
+
+      <section class="sys-block">
+        <h3>PHYSICAL MOUNT &amp; WINDSHIELD PROJECTION</h3>
+        <label class="ctrl-toggle">
+          <span>Windshield HUD Horizontal Mirror</span>
+          <input id="chkMirrorHud" type="checkbox" />
+        </label>
+        <label class="ctrl-toggle">
+          <span>Inverted Mount Vertical Flip</span>
+          <input id="chkFlipV" type="checkbox" />
+        </label>
+        <label class="ctrl-row">
+          <span class="ctrl-label">Sensor Quadrant Rotation</span>
+          <select id="selRotation">
+            <option value="0">0° — Landscape / Standard</option>
+            <option value="90">90° — Clockwise</option>
+            <option value="180">180° — Inverted</option>
+            <option value="270">270° — Counter-Clockwise</option>
+          </select>
+        </label>
+      </section>
+
+      <section class="sys-block">
+        <h3>TACTICAL HUD &amp; CABIN SAFETY</h3>
+        <label class="ctrl-toggle">
+          <span>Radiometric Histogram &amp; Telemetry</span>
+          <input id="chkShowTele" type="checkbox" />
+        </label>
+        <label class="ctrl-toggle">
+          <span>Vanishing-Point Pitch Reticle</span>
+          <input id="chkShowReticle" type="checkbox" />
+        </label>
+        <label class="ctrl-toggle">
+          <span>Perspective Lane Corridor Guides</span>
+          <input id="chkShowCorridor" type="checkbox" />
+        </label>
+        <label class="ctrl-toggle">
+          <span>Optical Calibration Rule-of-Thirds Grid</span>
+          <input id="chkShowGrid" type="checkbox" />
+        </label>
+        <label class="ctrl-slider">
+          <span class="ctrl-label">Horizon Pitch Line Y</span>
+          <span id="valHorizonY" class="ctrl-val">0.46</span>
+          <input id="rngHorizonY" type="range" min="0.15" max="0.85" step="0.01" />
+        </label>
+        <label class="ctrl-slider">
+          <span class="ctrl-label">Lane Corridor Spread</span>
+          <span id="valLaneSpread" class="ctrl-val">0.68</span>
+          <input id="rngLaneSpread" type="range" min="0.25" max="1.0" step="0.01" />
+        </label>
+        <label class="ctrl-slider">
+          <span class="ctrl-label">OLED Cabin Brightness Cap</span>
+          <span id="valOledDim" class="ctrl-val">100%</span>
+          <input id="rngOledDim" type="range" min="0.25" max="1.0" step="0.05" />
+        </label>
+      </section>
+    </div>
+
+    <!-- Tab 3: Custom Preset Profiles, JSON Import/Export & Shareable URL -->
+    <div id="tab-presets" class="insp-panel hidden">
+      <section class="sys-block">
+        <h3>SAVE CUSTOM PROFILE</h3>
+        <div class="inline-form">
+          <input id="inpPresetName" type="text" maxlength="32" placeholder="Profile name (e.g. Mountain Pass)" aria-label="Custom preset name" />
+          <button id="bSavePreset" type="button">SAVE</button>
+        </div>
+      </section>
+
+      <section class="sys-block">
+        <h3>CUSTOM PROFILES</h3>
+        <div id="customPresetList" class="preset-list"></div>
+      </section>
+
+      <section class="sys-block">
+        <h3>CONFIGURATION PORTABILITY</h3>
+        <div class="btn-grid-2">
+          <button id="bExportJson" type="button">EXPORT JSON</button>
+          <button id="bImportJson" type="button">IMPORT JSON</button>
+          <button id="bCopyUrl" type="button">COPY SHARE LINK</button>
+          <button id="bFactoryReset" type="button">FACTORY RESET</button>
+        </div>
+      </section>
+    </div>
+
+    <!-- Tab 4: Live Camera Hardware, Video/Photo Testbench & Synthetic Fog Simulator -->
+    <div id="tab-source" class="insp-panel hidden">
+      <section class="sys-block">
+        <h3>INPUT FEED</h3>
+        <div class="btn-grid-2">
+          <button id="bSrcCamera" type="button">LIVE CAMERA</button>
+          <button id="bSrcSynthetic" type="button">FOG SIMULATOR</button>
+          <button id="bSrcPhoto" type="button">LOAD PHOTO</button>
+          <button id="bSrcVideo" type="button">LOAD VIDEO</button>
+        </div>
+      </section>
+
+      <section class="sys-block">
+        <h3>CAMERA HARDWARE</h3>
+        <label class="ctrl-row">
+          <span class="ctrl-label">Optical Sensor / Lens</span>
+          <select id="selCameraDevice">
+            <option value="">Default Environment Camera</option>
+          </select>
+        </label>
+        <label class="ctrl-slider hidden" id="hwZoomWrap">
+          <span class="ctrl-label">Hardware Lens Zoom</span>
+          <span id="valHwZoom" class="ctrl-val">1.0x</span>
+          <input id="rngHwZoom" type="range" min="1" max="5" step="0.1" value="1" />
+        </label>
+      </section>
+
+      <section class="sys-block">
+        <h3>SYNTHETIC TESTBENCH SCENE</h3>
+        <label class="ctrl-row">
+          <span class="ctrl-label">Procedural Weather Profile</span>
+          <select id="selSynthMode">
+            <option value="highway-fog">Dense Highway Fog &amp; Traffic</option>
+            <option value="night-glare">Night Rain &amp; Oncoming High-Beams</option>
+            <option value="whiteout-curves">Mountain Whiteout S-Curves</option>
+          </select>
+        </label>
+      </section>
+    </div>
+  </aside>
+
+  <!-- Launch / Onboarding Console -->
+  <section id="startScreen" class="launch-screen" aria-labelledby="launchTitle">
+    <div class="launch-frame">
+      <div class="launch-topbar">
+        <span class="mono">SYS // SIGHTLINE v1.0</span>
+        <span class="mono">100% ON-DEVICE WEBGL</span>
+      </div>
+
+      <div class="launch-hero">
+        <p class="eyebrow">ATMOSPHERIC DEHAZING &amp; ROAD-GEOMETRY INSTRUMENT</p>
+        <h1 id="launchTitle">SIGHTLINE</h1>
+        <p class="lead">
+          Real-time Dark Channel Prior scattering removal, motion-gated temporal denoising, headlight glare clamping, and multi-operator lane-geometry recovery. Zero cloud uploads. Zero telemetry.
+        </p>
+      </div>
+
+      <div class="safety-plate" role="note">
+        <div class="safety-tag">OPERATIONAL NOTICE</div>
+        <p>
+          Designed strictly for a co-driver or fixed dashboard/windshield HUD cradle. Never hold or adjust this instrument while operating a vehicle, and never substitute optical enhancement for fog lamps, reduced speed, or safe following headway.
+        </p>
+      </div>
+
+      <div class="launch-actions">
+        <button id="bStartCamera" type="button" class="btn-primary">INITIALIZE CAMERA</button>
+        <div class="launch-secondary">
+          <button id="bStartSynth" type="button">RUN FOG SIMULATOR</button>
+          <button id="bStartPhoto" type="button">LOAD PHOTO</button>
+          <button id="bStartVideo" type="button">LOAD DASHCAM VIDEO</button>
+        </div>
+      </div>
+
+      <div id="launchErr" class="launch-err hidden" role="alert"></div>
+
+      <footer class="launch-footer">
+        <span>42 OPTICAL PARAMETERS · 7 DIAGNOSTIC VIEWS · OFFLINE PWA</span>
+        <span>BY <a href="https://kaushikieee.dev" target="_blank" rel="noopener noreferrer">KAUSHIK</a></span>
+      </footer>
+    </div>
+  </section>
+
+  <!-- Keyboard Shortcuts & Architecture Modal -->
+  <div id="helpModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="helpTitle">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h2 id="helpTitle">KEYBOARD SHORTCUTS &amp; CONTROLS</h2>
+        <button id="bCloseHelp" type="button" aria-label="Close shortcuts dialog">✕</button>
+      </div>
+      <div class="shortcut-grid">
+        <div><kbd>1</kbd>–<kbd>9</kbd><span>Select built-in optical presets</span></div>
+        <div><kbd>C</kbd><span>Cycle 7 diagnostic &amp; split view modes</span></div>
+        <div><kbd>T</kbd><span>Toggle 42-parameter optical inspector</span></div>
+        <div><kbd>H</kbd><span>Toggle radiometric HUD &amp; reticle</span></div>
+        <div><kbd>M</kbd><span>Toggle windshield HUD mirror reflection</span></div>
+        <div><kbd>S</kbd><span>Capture processed PNG snapshot</span></div>
+        <div><kbd>R</kbd><span>Start / stop WebM clip recording</span></div>
+        <div><kbd>F</kbd><span>Toggle fullscreen display</span></div>
+        <div><kbd>SPACE</kbd><span>Hold to peek unprocessed raw sensor feed</span></div>
+        <div><kbd>ESC</kbd><span>Close modal or inspector drawer</span></div>
+      </div>
+      <p class="modal-foot">
+        Tap empty viewport canvas to hide/show controls. Drag the divider line in Split views to compare raw vs enhanced sightlines.
+      </p>
+    </div>
+  </div>
+
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
